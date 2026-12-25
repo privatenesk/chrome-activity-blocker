@@ -1,6 +1,8 @@
 const REASON_LABELS = {
   autopilot: "Auto-Pilot",
   overwhelm: "Überforderung",
+  sensory: "Reizüberflutung",
+  transition: "Übergang",
   boredom: "Langeweile",
   break: "Pause",
   intentional: "bewusst"
@@ -166,7 +168,7 @@ document.getElementById("btn-export").addEventListener("click", async () => {
 });
 
 document.getElementById("btn-clear").addEventListener("click", async () => {
-  const confirmed = window.confirm("Statistiken wirklich löschen? Blockliste und Einstellungen bleiben.");
+  const confirmed = window.confirm("Statistiken wirklich löschen? Blockliste, Einstellungen, Fokus und geparkte Gedanken bleiben.");
   if (!confirmed) return;
   await send({ type: "CLEAR_STATS" });
   await load();

@@ -173,8 +173,9 @@ h2 {
   margin-top: 6px;
 }
 
-input[type="url"],
-input[type="number"] {
+input:not([type="checkbox"]),
+select,
+textarea {
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -186,7 +187,10 @@ input[type="number"] {
   font: inherit;
 }
 
-input[type="number"] {
+input[type="number"],
+#focus-form input,
+select,
+textarea {
   margin-bottom: 8px;
 }
 
@@ -205,7 +209,7 @@ input[type="number"] {
   gap: 8px;
 }
 
-.save-settings {
+.wide {
   width: 100%;
   margin-top: 4px;
 }
@@ -295,6 +299,15 @@ input[type="number"] {
   margin-top: 8px;
 }
 
+.status {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 16px;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  font-weight: 700;
+}
+
 .status.ok {
   color: var(--accent-dark);
 }
@@ -305,4 +318,82 @@ input[type="number"] {
 
 .activity .row-title {
   max-width: 250px;
+}
+
+summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+details[open] > summary {
+  margin-bottom: 12px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.btn:focus-visible,
+.link-btn:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.focus-task {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+progress {
+  width: 100%;
+  height: 12px;
+  margin-top: 10px;
+  accent-color: var(--accent);
+}
+
+.focus-time {
+  margin: 4px 0 8px;
+}
+
+#thoughts {
+  margin-top: 12px;
+}
+
+.thought-text {
+  overflow-wrap: anywhere;
+}
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.clear-btn {
+  margin-top: 12px;
+}
+
+/* Reizarm: flat, no signal colours. */
+.calm {
+  --bg: #eceae4;
+  --card: #f4f2ed;
+  --shadow: none;
+  --danger: #57524a;
+}
+
+.calm .badge {
+  display: none;
+}
+
+.calm .menu-item {
+  background: var(--card);
+  border-color: var(--line);
 }

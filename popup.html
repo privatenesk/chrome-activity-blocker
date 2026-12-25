@@ -20,12 +20,43 @@
       <button type="button" class="btn btn-primary" id="btn-dashboard">Dashboard öffnen</button>
     </section>
 
+    <section class="card" id="focus-card">
+      <details id="focus-setup">
+        <summary>Woran bist du gerade?</summary>
+        <form id="focus-form">
+          <label class="label" for="focus-task">Aufgabe</label>
+          <input id="focus-task" type="text" maxlength="120" autocomplete="off" placeholder="Zum Beispiel: Rechnung schreiben" />
+          <label class="label" for="focus-step">Nächster kleiner Schritt, optional</label>
+          <input id="focus-step" type="text" maxlength="120" autocomplete="off" placeholder="Zum Beispiel: Vorlage öffnen" />
+          <label class="label" for="focus-minutes">Wie lange?</label>
+          <select id="focus-minutes">
+            <option value="0">Ohne Timer</option>
+            <option value="10">10 Minuten, nur anfangen</option>
+            <option value="25" selected>25 Minuten</option>
+            <option value="45">45 Minuten</option>
+          </select>
+          <button type="submit" class="btn btn-primary wide">Los geht's</button>
+        </form>
+      </details>
+
+      <div class="hidden" id="focus-active">
+        <p class="label" id="focus-label">Gerade dran</p>
+        <p class="focus-task" id="focus-active-task"></p>
+        <p class="hint" id="focus-active-step"></p>
+        <progress id="focus-progress" max="1" value="0" aria-label="Vergangene Fokuszeit"></progress>
+        <p class="focus-time" id="focus-time"></p>
+        <div class="inline-form">
+          <button type="button" class="btn btn-primary" id="btn-focus-extend">Noch 10 Minuten</button>
+          <button type="button" class="btn btn-ghost" id="btn-focus-end">Beenden</button>
+        </div>
+      </div>
+    </section>
+
     <section class="card current-site">
       <p class="label">Aktuelle Seite</p>
       <p class="site-title" id="current-title">Wird geladen …</p>
       <p class="site-url" id="current-url"></p>
       <p class="hint hidden" id="site-hint"></p>
-      <p class="status hidden" id="action-status"></p>
     </section>
 
     <section class="menu-item" id="block-menu">
@@ -53,22 +84,39 @@
     </section>
 
     <section class="card">
-      <div class="section-head">
-        <h2>Hilfe im Moment</h2>
-      </div>
+      <form id="thought-form">
+        <h2>Gedanken parken</h2>
+        <label class="hint" for="thought-input">Kurz ablegen, später ansehen.</label>
+        <div class="inline-form">
+          <input id="thought-input" type="text" maxlength="280" autocomplete="off" />
+          <button type="submit" class="btn btn-ghost">Parken</button>
+        </div>
+      </form>
+      <details class="hidden" id="thoughts">
+        <summary id="thought-count"></summary>
+        <ul class="list" id="thought-list"></ul>
+      </details>
+    </section>
+
+    <details class="card">
+      <summary>Hilfe anpassen</summary>
+      <label class="check" for="calm-mode">
+        <input id="calm-mode" type="checkbox" />
+        <span>Reizarm: keine Bewegung, ruhige Farben, weniger Text</span>
+      </label>
+      <label class="label" for="reset-ideas">Was dir beim Reset guttut, eine Idee pro Zeile</label>
+      <textarea id="reset-ideas" rows="4"></textarea>
       <label class="label" for="pause-seconds">Pause in Sekunden</label>
       <input id="pause-seconds" type="number" min="5" max="8" step="1" />
       <label class="label" for="pass-minutes">Pass in Minuten</label>
       <input id="pass-minutes" type="number" min="3" max="10" step="1" />
       <label class="label" for="weekly-goal">Wochenziel in Tagen</label>
       <input id="weekly-goal" type="number" min="1" max="7" step="1" />
-      <button type="button" class="btn btn-primary save-settings" id="btn-save-settings">Einstellungen speichern</button>
-    </section>
+      <button type="button" class="btn btn-primary wide" id="btn-save-settings">Einstellungen speichern</button>
+    </details>
 
-    <section class="card">
-      <div class="section-head">
-        <h2>Weiterleitung</h2>
-      </div>
+    <details class="card">
+      <summary>Weiterleitung</summary>
       <label class="label" for="redirect-url">Eigene Zielseite, optional</label>
       <div class="inline-form">
         <input
@@ -80,25 +128,22 @@
         <button type="button" class="btn btn-primary" id="btn-save-redirect">Speichern</button>
       </div>
       <p class="hint" id="redirect-hint">Geblockte Aufrufe landen auf der lokalen Hilfeseite, damit Pause und Ausweg erhalten bleiben.</p>
-    </section>
+    </details>
 
-    <section class="card">
-      <div class="section-head">
-        <h2>Blockliste</h2>
-        <span class="muted" id="block-count">0</span>
-      </div>
+    <details class="card">
+      <summary>Blockliste (<span id="block-count">0</span>)</summary>
       <ul class="list" id="blocklist"></ul>
       <p class="empty hidden" id="blocklist-empty">Keine Seiten geblockt.</p>
-    </section>
+    </details>
 
-    <section class="card">
-      <div class="section-head">
-        <h2>Aktivität</h2>
-        <button type="button" class="link-btn" id="btn-clear-visits">Leeren</button>
-      </div>
+    <details class="card">
+      <summary>Aktivität</summary>
       <ul class="list activity" id="visit-list"></ul>
       <p class="empty hidden" id="visits-empty">Noch keine Besuche erfasst.</p>
-    </section>
+      <button type="button" class="link-btn clear-btn" id="btn-clear-visits">Aktivität leeren</button>
+    </details>
+
+    <p class="status hidden" id="action-status" role="status"></p>
 
     <script src="popup.js"></script>
   </body>

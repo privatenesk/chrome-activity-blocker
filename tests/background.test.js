@@ -22,6 +22,8 @@ function storageArea(initial = {}) {
 async function loadWorker({ tabs = [], local = {} } = {}) {
   const event = { addListener() {} };
   const updates = [];
+  const badge = { text: "" };
+  const sent = [];
   const storage = storageArea(local);
   const chrome = {
     runtime: { getURL: (file) => `chrome-extension://test/${file}`, onInstalled: event, onStartup: event, onMessage: event },
@@ -39,10 +41,19 @@ async function loadWorker({ tabs = [], local = {} } = {}) {
         updates.push({ id, url });
         tabs.find((tab) => tab.id === id).url = url;
       },
+      async sendMessage(id, message) {
+        sent.push({ id, message });
+      },
       onCreated: event, onActivated: event, onUpdated: event, onRemoved: event
     },
     webNavigation: { onBeforeNavigate: event, onCommitted: event, onHistoryStateUpdated: event },
-    alarms: { create: async () => {}, onAlarm: event }
+    alarms: { create: async () => {}, clear: async () => true, onAlarm: event },
+    action: {
+      setBadgeBackgroundColor: async () => {},
+      setBadgeText: async ({ text }) => {
+        badge.text = text;
+      }
+    }
   };
   const context = vm.createContext({ chrome, URL, URLSearchParams, console, structuredClone });
   const run = (file) => vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), context, { filename: file });
@@ -53,6 +64,8 @@ async function loadWorker({ tabs = [], local = {} } = {}) {
     context,
     storage: storage.data,
     updates,
+    badge,
+    sent,
     send: (message, sender = {}) => context.handleMessage(message, sender)
   };
 }
@@ -129,4 +142,66 @@ test("Export enthält keine Query-Parameter", async () => {
   });
   const { data } = await worker.send({ type: "EXPORT_DATA" });
   assert.doesNotMatch(JSON.stringify(data), /geheim/);
+});
+
+test("Fokus-Anker: Restzeit am Symbol, Aufgabe auf der Hilfeseite, Beenden räumt auf", async () => {
+  const worker = await loadWorker();
+  assert.equal((await worker.send({ type: "START_FOCUS", task: "  ", minutes: 25 })).ok, false);
+  await worker.send({ type: "START_FOCUS", task: " Rechnung  schreiben ", step: "Vorlage öffnen", minutes: 25 });
+  assert.equal(worker.badge.text, "25");
+  const { anchor } = await worker.send({ type: "GET_BLOCK_CONTEXT", from: "https://bad.test/" });
+  assert.deepEqual({ ...anchor }, { task: "Rechnung schreiben", step: "Vorlage öffnen" });
+  await worker.send({ type: "END_FOCUS" });
+  assert.equal(worker.badge.text, "");
+  assert.equal(worker.storage.focus, null);
+  assert.equal((await worker.send({ type: "EXTEND_FOCUS" })).ok, false);
+});
+
+test("Fokus ohne Timer endet nicht und zeigt keine Restzeit", async () => {
+  const worker = await loadWorker();
+  const { focus } = await worker.send({ type: "START_FOCUS", task: "Lesen", minutes: 0 });
+  assert.equal(focus.endsAt, null);
+  assert.equal(worker.badge.text, "");
+});
+
+test("Ende der Fokuszeit wird genau einmal und ohne Aufgabentext gemeldet, Verlängern startet neu", async () => {
+  const worker = await loadWorker({
+    tabs: [{ id: 1, active: true, url: "https://good.test/" }],
+    local: { focus: { task: "Geheim", step: "", startedAt: Date.now() - 600000, endsAt: Date.now() - 1000, notified: false } }
+  });
+  await worker.context.syncFocus();
+  assert.equal(worker.sent.length, 1);
+  assert.doesNotMatch(JSON.stringify(worker.sent), /Geheim/);
+  assert.equal(worker.badge.text, "✓");
+  await worker.send({ type: "EXTEND_FOCUS", minutes: 10 });
+  assert.equal(worker.badge.text, "10");
+  assert.equal(worker.storage.focus.notified, false);
+});
+
+test("Alter Fokus-Anker erscheint nicht mehr auf der Hilfeseite", async () => {
+  const startedAt = Date.now() - 13 * 60 * 60 * 1000;
+  const worker = await loadWorker({ local: { focus: { task: "Gestern", startedAt, endsAt: startedAt + 60000, notified: false } } });
+  assert.equal((await worker.send({ type: "GET_BLOCK_CONTEXT" })).anchor, null);
+  assert.equal(worker.sent.length, 0);
+});
+
+test("Gedanken lassen sich parken, abhaken und überstehen das Löschen der Statistik", async () => {
+  const worker = await loadWorker();
+  assert.equal((await worker.send({ type: "ADD_THOUGHT", text: " " })).ok, false);
+  const { thought } = await worker.send({ type: "ADD_THOUGHT", text: "Lena schreiben" });
+  await worker.send({ type: "ADD_THOUGHT", text: "Milch" });
+  await worker.send({ type: "CLEAR_STATS" });
+  assert.equal(worker.storage.thoughts.length, 2);
+  await worker.send({ type: "REMOVE_THOUGHT", id: thought.id });
+  assert.deepEqual(worker.storage.thoughts.map((item) => item.text), ["Milch"]);
+});
+
+test("Alte Einstellungen bekommen Standardwerte, eigene Reset-Ideen werden bereinigt", async () => {
+  const worker = await loadWorker({ local: { settings: { passMinutes: 7 } } });
+  assert.equal(worker.storage.settings.passMinutes, 7);
+  assert.equal(worker.storage.settings.calmMode, false);
+  assert.equal(worker.storage.settings.resetIdeas.length, 3);
+  const { settings } = await worker.send({ type: "SET_SETTINGS", settings: { calmMode: true, resetIdeas: [" Schaukeln ", ""] } });
+  assert.equal(settings.calmMode, true);
+  assert.deepEqual([...settings.resetIdeas], ["Schaukeln"]);
 });

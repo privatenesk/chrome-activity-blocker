@@ -10,14 +10,21 @@ const BOOMERANG_MS = 2 * 60 * 1000;
 const TAB_SWITCH_WINDOW_MS = 30 * 1000;
 const SHORT_VISIT_MS = 10 * 1000;
 
+const MAX_THOUGHTS = 100;
+// An anchor from yesterday would confuse more than it helps on the block page.
+const ANCHOR_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const FOCUS_HINT_MAX_DELAY_MS = 10 * 60 * 1000;
+
 const DEFAULT_SETTINGS = {
   redirectUrl: "",
   pauseSeconds: 6,
   passMinutes: 5,
-  weeklyGoalDays: 5
+  weeklyGoalDays: 5,
+  calmMode: false,
+  resetIdeas: ["Wasser holen", "Fenster öffnen", "Einmal den Raum wechseln"]
 };
 
-const REASONS = new Set(["autopilot", "overwhelm", "boredom", "break", "intentional"]);
+const REASONS = new Set(["autopilot", "overwhelm", "sensory", "transition", "boredom", "break", "intentional"]);
 const OUTCOMES = new Set(["redirected", "reset", "passed", "bypassed", "closed", "unknown"]);
 
 let writeChain = Promise.resolve();
@@ -106,13 +113,27 @@ function clampNumber(value, min, max, fallback) {
   return Math.min(max, Math.max(min, Math.round(number)));
 }
 
+function cleanText(value, maxLength) {
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, maxLength);
+}
+
+function normalizeResetIdeas(value) {
+  const ideas = (Array.isArray(value) ? value : [])
+    .map((idea) => cleanText(idea, 120))
+    .filter(Boolean)
+    .slice(0, 12);
+  return ideas.length ? ideas : [...DEFAULT_SETTINGS.resetIdeas];
+}
+
 function normalizeSettings(settings) {
   const merged = { ...DEFAULT_SETTINGS, ...(settings || {}) };
   return {
     redirectUrl: String(merged.redirectUrl || "").trim(),
     pauseSeconds: clampNumber(merged.pauseSeconds, 5, 8, 6),
     passMinutes: clampNumber(merged.passMinutes, 3, 10, 5),
-    weeklyGoalDays: clampNumber(merged.weeklyGoalDays, 1, 7, 5)
+    weeklyGoalDays: clampNumber(merged.weeklyGoalDays, 1, 7, 5),
+    calmMode: merged.calmMode === true,
+    resetIdeas: normalizeResetIdeas(merged.resetIdeas)
   };
 }
 
@@ -205,6 +226,8 @@ async function getState() {
     "baseline",
     "milestones",
     "weeklyReflections",
+    "focus",
+    "thoughts",
     "schemaVersion"
   ]);
 
@@ -225,6 +248,8 @@ async function getState() {
     baseline: data.baseline && typeof data.baseline === "object" ? data.baseline : null,
     milestones: Array.isArray(data.milestones) ? data.milestones : [],
     weeklyReflections: Array.isArray(data.weeklyReflections) ? data.weeklyReflections : [],
+    focus: data.focus && typeof data.focus === "object" ? data.focus : null,
+    thoughts: Array.isArray(data.thoughts) ? data.thoughts : [],
     schemaVersion: Number(data.schemaVersion) || 1
   };
 }
@@ -645,6 +670,51 @@ async function restorePassAlarms() {
   }
 }
 
+function focusWithTimer(focus, minutes) {
+  const startedAt = now();
+  return {
+    ...focus,
+    startedAt,
+    endsAt: minutes ? startedAt + minutes * 60 * 1000 : null,
+    notified: false
+  };
+}
+
+// Brings badge, alarms and the one-time end hint in line with the stored focus. Must run outside enqueue().
+async function syncFocus() {
+  const { focus, justEnded } = await enqueue(async () => {
+    const { focus: current } = await getState();
+    const ended = Boolean(current?.endsAt && current.endsAt <= now());
+    if (!ended || current.notified) return { focus: current, justEnded: false };
+    await setState({ focus: { ...current, notified: true } });
+    return { focus: current, justEnded: now() - current.endsAt < FOCUS_HINT_MAX_DELAY_MS };
+  });
+
+  const left = focus?.endsAt ? focus.endsAt - now() : 0;
+  if (left > 0) {
+    await chrome.alarms.create("focus:end", { when: focus.endsAt });
+    await chrome.alarms.create("focus:tick", { periodInMinutes: 1 });
+  } else {
+    await chrome.alarms.clear("focus:end");
+    await chrome.alarms.clear("focus:tick");
+  }
+  await chrome.action.setBadgeBackgroundColor({ color: "#0f6e62" });
+  await chrome.action.setBadgeText({
+    text: left > 0 ? String(Math.ceil(left / 60000)) : focus?.endsAt ? "✓" : ""
+  });
+
+  if (justEnded) {
+    const tab = await getActiveTab();
+    // Pages without our content script (e.g. chrome://) only get the badge.
+    if (tab?.id != null) await chrome.tabs.sendMessage(tab.id, { type: "FOCUS_ENDED" }).catch(() => {});
+  }
+}
+
+function anchorForBlockPage(focus) {
+  if (!focus?.task || now() - focus.startedAt > ANCHOR_MAX_AGE_MS) return null;
+  return { task: focus.task, step: focus.step || "" };
+}
+
 function pauseSecondsForNow(settings, attempts) {
   const windows = BlockerPatterns.dangerWindows(attempts.slice(0, 200));
   const hour = new Date().getHours();
@@ -715,18 +785,25 @@ async function markTabAttempts(tabId, outcome) {
   }
 }
 
+async function initialize() {
+  await ensureDefaults();
+  await restorePassAlarms();
+  await syncFocus();
+  await syncFocusedTab();
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.idle.setDetectionInterval(IDLE_SECONDS);
-  ensureDefaults().then(() => restorePassAlarms()).then(syncFocusedTab);
+  initialize();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   chrome.idle.setDetectionInterval(IDLE_SECONDS);
-  ensureDefaults().then(() => restorePassAlarms()).then(syncFocusedTab);
+  initialize();
 });
 
 chrome.idle.setDetectionInterval(IDLE_SECONDS);
-ensureDefaults().then(() => restorePassAlarms()).then(syncFocusedTab);
+initialize();
 
 chrome.idle.onStateChanged.addListener((state) => {
   updateRuntime((runtime) => {
@@ -816,6 +893,10 @@ chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm?.name?.startsWith("focus:")) {
+    syncFocus();
+    return;
+  }
   if (!alarm?.name?.startsWith("pass:")) return;
   expirePasses();
 });
@@ -841,7 +922,8 @@ async function handleMessage(message, sender) {
           redirected,
           pass: pass
             ? { host: pass.host, expiresAt: pass.expiresAt, remainingMs: Math.max(0, pass.expiresAt - now()) }
-            : null
+            : null,
+          calmMode: state.settings.calmMode
         };
       }
       return { ok: true, redirected: false, pass: null };
@@ -870,6 +952,8 @@ async function handleMessage(message, sender) {
         blocklist: state.blocklist,
         settings: state.settings,
         activeSessions: state.activeSessions,
+        focus: state.focus,
+        thoughts: state.thoughts,
         defaultBlockedUrl: chrome.runtime.getURL("blocked.html"),
         summary: summaryForPopup(state)
       };
@@ -891,6 +975,7 @@ async function handleMessage(message, sender) {
         ok: true,
         tabId: tab?.id ?? null,
         attempt,
+        anchor: anchorForBlockPage(state.focus),
         settings: state.settings,
         pauseSeconds: pauseSecondsForNow(state.settings, state.blockAttempts),
         afterPass: Boolean(message.afterPass),
@@ -990,6 +1075,58 @@ async function handleMessage(message, sender) {
         weeklyReflections: reflections,
         summary: summaryForPopup(state)
       };
+    }
+
+    case "START_FOCUS": {
+      const task = cleanText(message.task, 120);
+      if (!task) return { ok: false, error: "Schreib kurz auf, woran du gerade bist." };
+      const minutes = Number(message.minutes) ? clampNumber(message.minutes, 5, 90, 25) : 0;
+      const focus = focusWithTimer({ task, step: cleanText(message.step, 120) }, minutes);
+      await enqueue(() => setState({ focus }));
+      await syncFocus();
+      return { ok: true, focus };
+    }
+
+    case "EXTEND_FOCUS": {
+      const minutes = clampNumber(message.minutes, 5, 90, 10);
+      const focus = await enqueue(async () => {
+        const state = await getState();
+        if (!state.focus) return null;
+        const next = focusWithTimer(state.focus, minutes);
+        await setState({ focus: next });
+        return next;
+      });
+      if (!focus) return { ok: false, error: "Es läuft gerade kein Fokus." };
+      await syncFocus();
+      return { ok: true, focus };
+    }
+
+    case "END_FOCUS": {
+      await enqueue(() => setState({ focus: null }));
+      await syncFocus();
+      return { ok: true };
+    }
+
+    case "ADD_THOUGHT": {
+      const text = cleanText(message.text, 280);
+      if (!text) return { ok: false, error: "Der Gedanke ist noch leer." };
+      return enqueue(async () => {
+        const state = await getState();
+        if (state.thoughts.length >= MAX_THOUGHTS) {
+          return { ok: false, error: `Der Parkplatz ist voll (${MAX_THOUGHTS}). Hak erst ein paar Gedanken ab.` };
+        }
+        const thought = { id: `${now()}-${Math.random().toString(36).slice(2, 8)}`, text, at: now() };
+        await setState({ thoughts: [thought, ...state.thoughts] });
+        return { ok: true, thought };
+      });
+    }
+
+    case "REMOVE_THOUGHT": {
+      return enqueue(async () => {
+        const state = await getState();
+        await setState({ thoughts: state.thoughts.filter((thought) => thought.id !== message.id) });
+        return { ok: true };
+      });
     }
 
     case "SET_SETTINGS": {
@@ -1095,7 +1232,9 @@ async function handleMessage(message, sender) {
           dailyStats: state.dailyStats,
           baseline: state.baseline,
           milestones: state.milestones,
-          weeklyReflections: state.weeklyReflections
+          weeklyReflections: state.weeklyReflections,
+          focus: state.focus,
+          thoughts: state.thoughts
         }
       };
     }
