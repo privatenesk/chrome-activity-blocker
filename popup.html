@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Seiten-Tracker & Blocker</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div>
+        <p class="eyebrow">Lokal gespeichert</p>
+        <h1>Seiten-Tracker</h1>
+      </div>
+      <span class="badge" id="visit-count">0 Besuche</span>
+    </header>
+
+    <section class="card current-site">
+      <p class="label">Aktuelle Seite</p>
+      <p class="site-title" id="current-title">Wird geladen …</p>
+      <p class="site-url" id="current-url"></p>
+
+      <div class="submenu" id="block-submenu">
+        <p class="submenu-title">Soll diese Webseite geblockt werden?</p>
+        <div class="submenu-actions">
+          <button type="button" class="btn btn-danger" id="btn-block">Blocken</button>
+          <button type="button" class="btn btn-ghost" id="btn-skip">Nicht blocken</button>
+        </div>
+      </div>
+
+      <div class="submenu hidden" id="blocked-submenu">
+        <p class="submenu-title">Diese Webseite ist geblockt.</p>
+        <div class="submenu-actions">
+          <button type="button" class="btn btn-ghost" id="btn-unblock-current">Blockierung aufheben</button>
+        </div>
+      </div>
+
+      <p class="hint hidden" id="site-hint"></p>
+      <p class="status hidden" id="action-status"></p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Weiterleitung</h2>
+      </div>
+      <label class="label" for="redirect-url">Zielseite für geblockte Aufrufe</label>
+      <div class="inline-form">
+        <input
+          id="redirect-url"
+          type="url"
+          placeholder="Leer lassen für die lokale blocked.html"
+          spellcheck="false"
+        />
+        <button type="button" class="btn btn-primary" id="btn-save-redirect">Speichern</button>
+      </div>
+      <p class="hint" id="redirect-hint">Standard: lokale blocked.html im Add-on.</p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Blockliste</h2>
+        <span class="muted" id="block-count">0</span>
+      </div>
+      <ul class="list" id="blocklist"></ul>
+      <p class="empty hidden" id="blocklist-empty">Keine Seiten geblockt.</p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Aktivität</h2>
+        <button type="button" class="link-btn" id="btn-clear-visits">Leeren</button>
+      </div>
+      <ul class="list activity" id="visit-list"></ul>
+      <p class="empty hidden" id="visits-empty">Noch keine Besuche erfasst.</p>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
