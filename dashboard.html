@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard</title>
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <p class="eyebrow">Lokal gespeichert</p>
+      <h1>Dein Verlauf</h1>
+      <p class="lead">Erfolge über Zeit, ohne Scham und ohne Vergleich mit anderen.</p>
+    </header>
+
+    <section class="grid metrics">
+      <article class="card">
+        <p class="label">Umlenk-Quote</p>
+        <p class="big" id="redirect-rate">0 %</p>
+        <p class="muted" id="redirect-trend">Noch kein Vergleich</p>
+      </article>
+      <article class="card">
+        <p class="label">Fokus gewonnen</p>
+        <p class="big" id="focus-time">0 Min</p>
+        <p class="muted">Schätzung aus früheren Besuchsdauern</p>
+      </article>
+      <article class="card ring-card">
+        <p class="label">Wochenziel</p>
+        <div id="goal-ring"></div>
+        <p class="muted" id="goal-copy">0 von 5 Zieltagen</p>
+      </article>
+    </section>
+
+    <section class="card">
+      <p class="label">Konsistenz</p>
+      <h2>Diese Woche</h2>
+      <div class="dots" id="week-dots"></div>
+      <p class="muted" id="week-copy">0 von 7 Tagen mit Umlenkung</p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Umgelenkt und bewusst gewählt</h2>
+        <div class="range">
+          <button type="button" class="chip active" data-range="7">7 Tage</button>
+          <button type="button" class="chip" data-range="30">30 Tage</button>
+        </div>
+      </div>
+      <div id="outcome-chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>Gewonnene Fokus-Zeit</h2>
+      <div id="focus-chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>Zeit auf geblockten Seiten trotz Pass</h2>
+      <div id="pass-chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>Impulse nach Grund</h2>
+      <div id="reason-chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>Wann: Uhrzeit und Wochentag</h2>
+      <div id="heatmap"></div>
+      <ul class="plain" id="danger-windows"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Tagesverlauf</h2>
+      <div id="hour-chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>Häufigste Absprünge</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Vorher</th>
+            <th>Geblockt</th>
+            <th>Anzahl</th>
+            <th>Häufigster Check</th>
+          </tr>
+        </thead>
+        <tbody id="jump-table"></tbody>
+      </table>
+    </section>
+
+    <section class="card" id="baseline-card">
+      <h2>Vergleich mit deinem Start</h2>
+      <p id="baseline-copy">Sobald 14 Tage Daten da sind, erscheint hier dein eigener Vorher-Nachher-Vergleich.</p>
+      <div id="baseline-chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>Meilensteine</h2>
+      <ul class="plain" id="milestones"></ul>
+    </section>
+
+    <section class="card" id="reflection-card">
+      <h2 id="reflection-title">Wochen-Spiegel</h2>
+      <ul class="plain" id="reflection-patterns"></ul>
+      <p id="reflection-experiment"></p>
+    </section>
+
+    <section class="card actions">
+      <button type="button" class="btn btn-primary" id="btn-export">Daten exportieren</button>
+      <button type="button" class="btn btn-ghost" id="btn-clear">Statistiken löschen</button>
+      <p class="muted">Blockliste und Einstellungen bleiben beim Löschen erhalten.</p>
+    </section>
+
+    <script src="stats.js"></script>
+    <script src="patterns.js"></script>
+    <script src="charts.js"></script>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

@@ -1,12 +1,27 @@
+importScripts("stats.js", "patterns.js");
+
 const MAX_VISITS = 500;
 const MIN_VISIT_MS = 500;
 const IDLE_SECONDS = 60;
+const SCHEMA_VERSION = 2;
+const ATTEMPT_DEDUPE_MS = 4000;
+const MAX_ATTEMPTS = 1000;
+const BOOMERANG_MS = 2 * 60 * 1000;
+const TAB_SWITCH_WINDOW_MS = 30 * 1000;
+const SHORT_VISIT_MS = 10 * 1000;
 
 const DEFAULT_SETTINGS = {
-  redirectUrl: ""
+  redirectUrl: "",
+  pauseSeconds: 6,
+  passMinutes: 5,
+  weeklyGoalDays: 5
 };
 
+const REASONS = new Set(["autopilot", "overwhelm", "boredom", "break", "intentional"]);
+const OUTCOMES = new Set(["redirected", "reset", "passed", "bypassed", "closed", "unknown"]);
+
 let writeChain = Promise.resolve();
+const recentAttempts = new Map();
 
 function enqueue(task) {
   const run = writeChain.then(task, task);
@@ -46,10 +61,15 @@ function isExtensionUrl(url) {
   return typeof url === "string" && url.startsWith(chrome.runtime.getURL(""));
 }
 
-function blockedPageUrl(fromUrl) {
+function blockedPageUrl(fromUrl, extra = {}) {
   const base = chrome.runtime.getURL("blocked.html");
-  if (!fromUrl) return base;
-  return `${base}?from=${encodeURIComponent(fromUrl)}`;
+  const params = new URLSearchParams();
+  if (fromUrl) params.set("from", fromUrl);
+  for (const [key, value] of Object.entries(extra)) {
+    if (value != null && value !== "") params.set(key, String(value));
+  }
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
 }
 
 function isBlockedPage(url) {
@@ -66,22 +86,128 @@ function isValidRedirectUrl(value) {
   }
 }
 
+function clampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function normalizeSettings(settings) {
+  const merged = { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  return {
+    redirectUrl: String(merged.redirectUrl || "").trim(),
+    pauseSeconds: clampNumber(merged.pauseSeconds, 5, 8, 6),
+    passMinutes: clampNumber(merged.passMinutes, 3, 10, 5),
+    weeklyGoalDays: clampNumber(merged.weeklyGoalDays, 1, 7, 5)
+  };
+}
+
+function emptyRuntime() {
+  return {
+    tabCreated: {},
+    tabPrev: {},
+    lastHttpByTab: {},
+    tabSwitches: [],
+    lastIdleAt: null,
+    lastIdleState: "active",
+    recentAttempts: {},
+    lastShortVisits: []
+  };
+}
+
+async function getRuntime() {
+  try {
+    const data = await chrome.storage.session.get("runtimeContext");
+    return { ...emptyRuntime(), ...(data.runtimeContext || {}) };
+  } catch {
+    const data = await chrome.storage.local.get("runtimeContext");
+    return { ...emptyRuntime(), ...(data.runtimeContext || {}) };
+  }
+}
+
+async function setRuntime(runtime) {
+  try {
+    await chrome.storage.session.set({ runtimeContext: runtime });
+  } catch {
+    await chrome.storage.local.set({ runtimeContext: runtime });
+  }
+}
+
+async function updateRuntime(mutator) {
+  const runtime = await getRuntime();
+  await mutator(runtime);
+  await setRuntime(runtime);
+  return runtime;
+}
+
+function migrateAttempt(attempt, index) {
+  if (!attempt || typeof attempt !== "object") return null;
+  return {
+    id: attempt.id || `${attempt.at || now()}-${attempt.tabId || "x"}-${index}`,
+    host: attempt.host || hostnameOf(attempt.url),
+    url: attempt.url || "",
+    at: attempt.at || now(),
+    tabId: attempt.tabId ?? null,
+    prevHost: attempt.prevHost || "",
+    prevUrl: attempt.prevUrl || "",
+    transitionType: attempt.transitionType || "",
+    fromNewTab: Boolean(attempt.fromNewTab),
+    msSinceTabCreated: attempt.msSinceTabCreated ?? null,
+    idleState: attempt.idleState || "active",
+    autopilotScore: attempt.autopilotScore || 0,
+    autopilotSignals: Array.isArray(attempt.autopilotSignals) ? attempt.autopilotSignals : [],
+    outcome: OUTCOMES.has(attempt.outcome) ? attempt.outcome : "unknown",
+    reason: REASONS.has(attempt.reason) ? attempt.reason : "",
+    resolvedAt: attempt.resolvedAt || null,
+    focusMinutesEstimate: attempt.focusMinutesEstimate || 10,
+    passMinutes: attempt.passMinutes || 0
+  };
+}
+
+function rebuildDailyStats(attempts) {
+  const dailyStats = {};
+  for (const attempt of [...attempts].reverse()) {
+    BlockerStats.addAttemptToDay(dailyStats, attempt);
+    if (attempt.outcome && attempt.outcome !== "unknown") {
+      BlockerStats.applyOutcomeToDay(dailyStats, attempt, "unknown");
+    }
+  }
+  return dailyStats;
+}
+
 async function getState() {
   const data = await chrome.storage.local.get([
     "visits",
     "blocklist",
     "settings",
     "activeSessions",
-    "blockAttempts"
+    "blockAttempts",
+    "dailyStats",
+    "passes",
+    "baseline",
+    "milestones",
+    "weeklyReflections",
+    "schemaVersion"
   ]);
+
+  const blockAttempts = Array.isArray(data.blockAttempts)
+    ? data.blockAttempts.map(migrateAttempt).filter(Boolean)
+    : [];
+
   return {
     visits: Array.isArray(data.visits) ? data.visits : [],
     blocklist: Array.isArray(data.blocklist) ? data.blocklist : [],
-    settings: { ...DEFAULT_SETTINGS, ...(data.settings || {}) },
+    settings: normalizeSettings(data.settings),
     activeSessions: data.activeSessions && typeof data.activeSessions === "object"
       ? data.activeSessions
       : {},
-    blockAttempts: Array.isArray(data.blockAttempts) ? data.blockAttempts : []
+    blockAttempts,
+    dailyStats: data.dailyStats && typeof data.dailyStats === "object" ? data.dailyStats : {},
+    passes: Array.isArray(data.passes) ? data.passes : [],
+    baseline: data.baseline && typeof data.baseline === "object" ? data.baseline : null,
+    milestones: Array.isArray(data.milestones) ? data.milestones : [],
+    weeklyReflections: Array.isArray(data.weeklyReflections) ? data.weeklyReflections : [],
+    schemaVersion: Number(data.schemaVersion) || 1
   };
 }
 
@@ -95,58 +221,233 @@ function findBlockEntry(url, blocklist) {
   return blocklist.find((entry) => normalizeHost(entry.host) === host) || null;
 }
 
-async function resolveRedirectTarget(originalUrl, settings, blocklist) {
-  const custom = (settings.redirectUrl || "").trim();
-  if (custom && isValidRedirectUrl(custom) && !findBlockEntry(custom, blocklist)) {
-    return custom;
-  }
-  return blockedPageUrl(originalUrl);
+function activePass(passes, tabId, host) {
+  const stamped = now();
+  return (passes || []).find((pass) =>
+    pass.tabId === tabId &&
+    normalizeHost(pass.host) === host &&
+    pass.expiresAt > stamped
+  ) || null;
 }
 
-const recentAttempts = new Map();
-const ATTEMPT_DEDUPE_MS = 4000;
-const MAX_ATTEMPTS = 1000;
+function parkedCount(day) {
+  if (!day) return 0;
+  return (day.redirected || 0) + (day.reset || 0) + (day.closed || 0);
+}
 
-async function recordBlockAttempt(tabId, url) {
+function summaryForPopup(state) {
+  const today = BlockerStats.dayKey();
+  const weekDays = BlockerStats.lastNDays(7);
+  const todayDay = state.dailyStats[today] || BlockerStats.emptyDay();
+  return {
+    todayParked: parkedCount(todayDay),
+    todayAttempts: todayDay.attempts || 0,
+    weekDays: BlockerStats.consistencyDays(state.dailyStats, weekDays),
+    weeklyGoalDays: state.settings.weeklyGoalDays
+  };
+}
+
+function maybeUpdateBaseline(state) {
+  if (state.baseline) return state.baseline;
+  const keys = Object.keys(state.dailyStats).sort();
+  if (keys.length < 14) return null;
+  const window = keys.slice(0, 14);
+  const summary = BlockerStats.sumDays(state.dailyStats, window);
+  return {
+    from: window[0],
+    to: window[window.length - 1],
+    attemptsPerDay: Number((summary.attempts / window.length).toFixed(2)),
+    autopilotShare: summary.attempts ? Number((summary.autopilot / summary.attempts).toFixed(2)) : 0,
+    redirectRate: BlockerStats.redirectRate(summary)
+  };
+}
+
+function evaluateMilestones(state) {
+  const reached = new Set(state.milestones.map((item) => item.id));
+  const next = [...state.milestones];
+  const parked = Object.values(state.dailyStats).reduce((sum, day) => sum + parkedCount(day), 0);
+  const daysWithRedirect = Object.values(state.dailyStats).filter((day) => parkedCount(day) > 0).length;
+  const keys = Object.keys(state.dailyStats).sort();
+  const spanDays = keys.length
+    ? Math.round((BlockerStats.startOfDay() - BlockerStats.startOfDay(new Date(keys[0]).getTime())) / 86400000) + 1
+    : 0;
+
+  const candidates = [
+    { id: "parked_10", ok: parked >= 10, label: "Erste 10 geparkte Impulse" },
+    { id: "days_7", ok: daysWithRedirect >= 7, label: "7 Tage mit Umlenkung" },
+    { id: "month_1", ok: spanDays >= 30, label: "1. Monat geschafft" }
+  ];
+
+  for (const candidate of candidates) {
+    if (candidate.ok && !reached.has(candidate.id)) {
+      next.push({ id: candidate.id, label: candidate.label, reachedAt: now() });
+    }
+  }
+  return next;
+}
+
+async function rememberHttpLocation(tabId, url) {
+  if (tabId == null || !isHttpUrl(url) || isBlockedPage(url)) return;
   const host = hostnameOf(url);
   if (!host) return;
-
-  const key = `${tabId}:${host}`;
-  const stamped = now();
-  const previous = recentAttempts.get(key);
-  if (previous && stamped - previous < ATTEMPT_DEDUPE_MS) {
-    return;
-  }
-  recentAttempts.set(key, stamped);
-
-  return enqueue(async () => {
-    const state = await getState();
-    const blockAttempts = [
-      { host, url, at: stamped },
-      ...state.blockAttempts
-    ].slice(0, MAX_ATTEMPTS);
-    await setState({ blockAttempts });
+  await updateRuntime((runtime) => {
+    const previous = runtime.lastHttpByTab[String(tabId)];
+    if (previous && previous.url !== url) {
+      runtime.tabPrev[String(tabId)] = previous;
+    }
+    runtime.lastHttpByTab[String(tabId)] = { url, host, at: now() };
   });
 }
 
-async function maybeRedirect(tabId, url) {
+async function captureAttemptContext(tabId, url, details) {
+  const host = hostnameOf(url);
+  const runtime = await getRuntime();
+  const state = await getState();
+  const createdAt = runtime.tabCreated[String(tabId)] || null;
+  const prev = runtime.tabPrev[String(tabId)] || runtime.lastHttpByTab[String(tabId)] || null;
+  const prevIsSame = prev && prev.host === host;
+  const previous = prevIsSame ? runtime.tabPrev[String(tabId)] : prev;
+  const idleState = await chrome.idle.queryState(IDLE_SECONDS).catch(() => runtime.lastIdleState || "active");
+  const lastAttempt = state.blockAttempts.find((attempt) => attempt.host === host);
+  const recentVisits = (state.visits || []).slice(0, 3);
+  const shortVisitChain = recentVisits.length >= 2 && recentVisits.every((visit) => visit.durationMs < SHORT_VISIT_MS);
+  const tabSwitches30s = (runtime.tabSwitches || []).filter((stamp) => now() - stamp <= TAB_SWITCH_WINDOW_MS).length;
+  const fromNewTab = Boolean(
+    (createdAt && now() - createdAt < 15000 && (!previous || previous.host !== host)) ||
+    details?.transitionType === "auto_bookmark"
+  );
+  const context = {
+    prevHost: previous?.host || "",
+    prevUrl: previous?.url || "",
+    transitionType: details?.transitionType || "",
+    fromNewTab,
+    msSinceTabCreated: createdAt ? now() - createdAt : null,
+    idleState,
+    afterIdle: Boolean(runtime.lastIdleAt && now() - runtime.lastIdleAt < 60000),
+    boomerang: Boolean(lastAttempt && now() - lastAttempt.at < BOOMERANG_MS),
+    tabSwitches30s,
+    shortVisitChain
+  };
+  const scored = BlockerPatterns.scoreAutopilot(context);
+  return { ...context, ...scored, host };
+}
+
+async function recordBlockAttempt(tabId, url, details) {
+  const host = hostnameOf(url);
+  if (!host) return null;
+
+  const key = `${tabId}:${host}`;
+  const stamped = now();
+  const runtime = await getRuntime();
+  const previous = recentAttempts.get(key) || runtime.recentAttempts[key];
+  if (previous && stamped - previous < ATTEMPT_DEDUPE_MS) {
+    const state = await getState();
+    return state.blockAttempts.find((attempt) => attempt.host === host && attempt.tabId === tabId) || null;
+  }
+  recentAttempts.set(key, stamped);
+  await updateRuntime((next) => {
+    next.recentAttempts[key] = stamped;
+  });
+
+  const context = await captureAttemptContext(tabId, url, details);
+
+  return enqueue(async () => {
+    const state = await getState();
+    const attempt = {
+      id: `${stamped}-${tabId}`,
+      host,
+      url,
+      at: stamped,
+      tabId,
+      prevHost: context.prevHost,
+      prevUrl: context.prevUrl,
+      transitionType: context.transitionType,
+      fromNewTab: context.fromNewTab,
+      msSinceTabCreated: context.msSinceTabCreated,
+      idleState: context.idleState,
+      autopilotScore: context.autopilotScore,
+      autopilotSignals: context.autopilotSignals,
+      outcome: "unknown",
+      reason: "",
+      resolvedAt: null,
+      focusMinutesEstimate: BlockerStats.estimateFocusMinutes(state.visits, host),
+      passMinutes: 0
+    };
+    const dailyStats = { ...state.dailyStats };
+    BlockerStats.addAttemptToDay(dailyStats, attempt);
+    const blockAttempts = [attempt, ...state.blockAttempts].slice(0, MAX_ATTEMPTS);
+    await setState({ blockAttempts, dailyStats });
+    return attempt;
+  });
+}
+
+async function resolveAttempt(attemptId, patch) {
+  return enqueue(async () => {
+    const state = await getState();
+    const index = state.blockAttempts.findIndex((attempt) => attempt.id === attemptId);
+    if (index < 0) return { ok: false, error: "Versuch nicht gefunden." };
+
+    const current = state.blockAttempts[index];
+    const previousOutcome = current.outcome || "unknown";
+    const next = {
+      ...current,
+      ...patch,
+      reason: REASONS.has(patch.reason) ? patch.reason : current.reason,
+      outcome: OUTCOMES.has(patch.outcome) ? patch.outcome : current.outcome,
+      resolvedAt: patch.outcome && patch.outcome !== "unknown" ? now() : current.resolvedAt
+    };
+
+    const dailyStats = { ...state.dailyStats };
+    const day = BlockerStats.ensureDay(dailyStats, BlockerStats.dayKey(current.at));
+    if (next.outcome !== previousOutcome) {
+      if (previousOutcome && day[previousOutcome] > 0) day[previousOutcome] -= 1;
+      day[next.outcome] = (day[next.outcome] || 0) + 1;
+      const parked = new Set(["redirected", "reset", "closed"]);
+      if (parked.has(next.outcome) && !parked.has(previousOutcome)) {
+        day.focusMinutesEstimate += next.focusMinutesEstimate || 0;
+      }
+      if (next.outcome === "passed") {
+        day.passMinutes += next.passMinutes || 0;
+      }
+    }
+    if (next.reason && next.reason !== current.reason) {
+      if (current.reason && day.byReason[current.reason] > 0) day.byReason[current.reason] -= 1;
+      day.byReason[next.reason] = (day.byReason[next.reason] || 0) + 1;
+    }
+
+    const blockAttempts = [...state.blockAttempts];
+    blockAttempts[index] = next;
+    const nextState = { ...state, blockAttempts, dailyStats };
+    const milestones = evaluateMilestones(nextState);
+    const baseline = maybeUpdateBaseline({ ...nextState, milestones });
+    await setState({ blockAttempts, dailyStats, milestones, baseline });
+    return { ok: true, attempt: next, summary: summaryForPopup({ ...nextState, milestones, baseline }) };
+  });
+}
+
+async function maybeRedirect(tabId, url, details) {
   if (tabId == null || tabId < 0 || !isHttpUrl(url) || isBlockedPage(url)) {
     return false;
   }
 
-  const { blocklist, settings } = await getState();
-  if (!findBlockEntry(url, blocklist)) {
+  const state = await getState();
+  const host = hostnameOf(url);
+  if (!findBlockEntry(url, state.blocklist)) {
+    await rememberHttpLocation(tabId, url);
     return false;
   }
 
-  const target = await resolveRedirectTarget(url, settings, blocklist);
-  if (!target || target === url) {
+  if (activePass(state.passes, tabId, host)) {
     return false;
   }
 
   try {
+    const attempt = await recordBlockAttempt(tabId, url, details);
+    const target = blockedPageUrl(url, { attempt: attempt?.id || "" });
+    if (!target || target === url) {
+      return false;
+    }
     await chrome.tabs.update(tabId, { url: target });
-    await recordBlockAttempt(tabId, url);
     return true;
   } catch {
     return false;
@@ -202,6 +503,8 @@ async function startSession(tab) {
     await endSession(tab.id);
     return;
   }
+
+  await rememberHttpLocation(tab.id, tab.url);
 
   return enqueue(async () => {
     const state = await getState();
@@ -285,6 +588,56 @@ async function syncFocusedTab() {
   await startSession(tab);
 }
 
+async function expirePasses() {
+  const state = await getState();
+  const stamped = now();
+  const expired = state.passes.filter((pass) => pass.expiresAt <= stamped);
+  const remaining = state.passes.filter((pass) => pass.expiresAt > stamped);
+  if (expired.length !== state.passes.length) {
+    await setState({ passes: remaining });
+  }
+  for (const pass of expired) {
+    try {
+      const tab = await chrome.tabs.get(pass.tabId);
+      if (tab?.id != null) {
+        await chrome.tabs.update(pass.tabId, {
+          url: blockedPageUrl(pass.url, { afterPass: 1, attempt: pass.attemptId || "" })
+        });
+      }
+    } catch {
+      // Tab may already be gone.
+    }
+  }
+}
+
+async function schedulePassAlarm(pass) {
+  const when = Math.max(now() + 1000, pass.expiresAt);
+  await chrome.alarms.create(`pass:${pass.tabId}:${pass.host}`, { when });
+}
+
+async function restorePassAlarms() {
+  const state = await getState();
+  await expirePasses();
+  const latest = await getState();
+  for (const pass of latest.passes) {
+    await schedulePassAlarm(pass);
+  }
+}
+
+function pauseSecondsForNow(settings, attempts) {
+  const windows = BlockerPatterns.dangerWindows(attempts.slice(0, 200));
+  const hour = new Date().getHours();
+  const inDanger = windows.some((window) => {
+    const match = window.label.match(/(\d{2}):00–(\d{2}):00/);
+    if (!match) return false;
+    const start = Number(match[1]);
+    const end = Number(match[2]);
+    if (start < end) return hour >= start && hour < end;
+    return hour >= start || hour < end;
+  });
+  return inDanger ? Math.min(8, settings.pauseSeconds + 2) : settings.pauseSeconds;
+}
+
 async function ensureDefaults() {
   return enqueue(async () => {
     const data = await chrome.storage.local.get([
@@ -292,38 +645,73 @@ async function ensureDefaults() {
       "blocklist",
       "settings",
       "activeSessions",
-      "blockAttempts"
+      "blockAttempts",
+      "dailyStats",
+      "passes",
+      "baseline",
+      "milestones",
+      "weeklyReflections",
+      "schemaVersion"
     ]);
     const patch = {};
     if (!Array.isArray(data.visits)) patch.visits = [];
     if (!Array.isArray(data.blocklist)) patch.blocklist = [];
-    if (!Array.isArray(data.blockAttempts)) patch.blockAttempts = [];
+    const attempts = Array.isArray(data.blockAttempts)
+      ? data.blockAttempts.map(migrateAttempt).filter(Boolean)
+      : [];
+    if (!Array.isArray(data.blockAttempts) || data.schemaVersion !== SCHEMA_VERSION) {
+      patch.blockAttempts = attempts;
+    }
     if (!data.settings || typeof data.settings !== "object") {
       patch.settings = { ...DEFAULT_SETTINGS };
+    } else {
+      patch.settings = normalizeSettings(data.settings);
     }
     if (!data.activeSessions || typeof data.activeSessions !== "object") {
       patch.activeSessions = {};
     }
+    if (!data.dailyStats || typeof data.dailyStats !== "object" || !Object.keys(data.dailyStats).length) {
+      patch.dailyStats = rebuildDailyStats(attempts);
+    }
+    if (!Array.isArray(data.passes)) patch.passes = [];
+    if (!Array.isArray(data.milestones)) patch.milestones = [];
+    if (!Array.isArray(data.weeklyReflections)) patch.weeklyReflections = [];
+    if (data.baseline === undefined) patch.baseline = null;
+    if (data.schemaVersion !== SCHEMA_VERSION) patch.schemaVersion = SCHEMA_VERSION;
     if (Object.keys(patch).length) {
       await setState(patch);
     }
   });
 }
 
+async function markTabAttempts(tabId, outcome) {
+  const state = await getState();
+  const open = state.blockAttempts.filter((attempt) =>
+    attempt.tabId === tabId && (!attempt.outcome || attempt.outcome === "unknown")
+  );
+  for (const attempt of open) {
+    await resolveAttempt(attempt.id, { outcome });
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.idle.setDetectionInterval(IDLE_SECONDS);
-  ensureDefaults().then(syncFocusedTab);
+  ensureDefaults().then(() => restorePassAlarms()).then(syncFocusedTab);
 });
 
 chrome.runtime.onStartup.addListener(() => {
   chrome.idle.setDetectionInterval(IDLE_SECONDS);
-  syncFocusedTab();
+  ensureDefaults().then(() => restorePassAlarms()).then(syncFocusedTab);
 });
 
 chrome.idle.setDetectionInterval(IDLE_SECONDS);
-ensureDefaults().then(syncFocusedTab);
+ensureDefaults().then(() => restorePassAlarms()).then(syncFocusedTab);
 
 chrome.idle.onStateChanged.addListener((state) => {
+  updateRuntime((runtime) => {
+    runtime.lastIdleState = state;
+    if (state !== "active") runtime.lastIdleAt = now();
+  });
   if (state === "active") {
     syncFocusedTab();
   } else {
@@ -337,7 +725,22 @@ chrome.windows.onFocusChanged.addListener(() => {
   syncFocusedTab();
 });
 
-chrome.tabs.onActivated.addListener(() => {
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab?.id == null) return;
+  updateRuntime((runtime) => {
+    runtime.tabCreated[String(tab.id)] = now();
+  });
+});
+
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  updateRuntime((runtime) => {
+    runtime.tabSwitches = [...(runtime.tabSwitches || []), now()].filter((stamp) => now() - stamp <= 60000);
+  });
+  if (activeInfo?.tabId != null) {
+    chrome.tabs.get(activeInfo.tabId).then((tab) => {
+      if (tab?.url) rememberHttpLocation(tab.id, tab.url);
+    }).catch(() => {});
+  }
   syncFocusedTab();
 });
 
@@ -356,21 +759,31 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   endSession(tabId);
+  markTabAttempts(tabId, "closed");
+  updateRuntime((runtime) => {
+    delete runtime.tabCreated[String(tabId)];
+    delete runtime.tabPrev[String(tabId)];
+    delete runtime.lastHttpByTab[String(tabId)];
+  });
+  getState().then((state) => {
+    const passes = state.passes.filter((pass) => pass.tabId !== tabId);
+    if (passes.length !== state.passes.length) setState({ passes });
+  });
 });
 
 chrome.webNavigation.onBeforeNavigate.addListener((details) => {
   if (details.frameId !== 0) return;
-  maybeRedirect(details.tabId, details.url);
+  maybeRedirect(details.tabId, details.url, details);
 });
 
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId !== 0) return;
-  maybeRedirect(details.tabId, details.url);
+  maybeRedirect(details.tabId, details.url, details);
 });
 
 chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
   if (details.frameId !== 0) return;
-  maybeRedirect(details.tabId, details.url).then((redirected) => {
+  maybeRedirect(details.tabId, details.url, details).then((redirected) => {
     if (redirected) return;
     getFocusedActiveTab().then((tab) => {
       if (tab && tab.id === details.tabId) {
@@ -378,6 +791,11 @@ chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
       }
     });
   });
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (!alarm?.name?.startsWith("pass:")) return;
+  expirePasses();
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -394,9 +812,17 @@ async function handleMessage(message, sender) {
       const url = message.url || sender.tab?.url;
       if (tabId != null && url) {
         const redirected = await maybeRedirect(tabId, url);
-        return { ok: true, redirected };
+        const state = await getState();
+        const pass = activePass(state.passes, tabId, hostnameOf(url));
+        return {
+          ok: true,
+          redirected,
+          pass: pass
+            ? { host: pass.host, expiresAt: pass.expiresAt, remainingMs: Math.max(0, pass.expiresAt - now()) }
+            : null
+        };
       }
-      return { ok: true, redirected: false };
+      return { ok: true, redirected: false, pass: null };
     }
 
     case "GET_POPUP_STATE": {
@@ -420,8 +846,134 @@ async function handleMessage(message, sender) {
         blocklist: state.blocklist,
         settings: state.settings,
         activeSessions: state.activeSessions,
-        defaultBlockedUrl: chrome.runtime.getURL("blocked.html")
+        defaultBlockedUrl: chrome.runtime.getURL("blocked.html"),
+        summary: summaryForPopup(state)
       };
+    }
+
+    case "GET_BLOCK_CONTEXT": {
+      const tab = sender.tab || await getActiveTab();
+      const from = message.from || "";
+      const host = hostnameOf(from) || message.host || "";
+      const state = await getState();
+      const attempt = state.blockAttempts.find((entry) =>
+        (message.attemptId && entry.id === message.attemptId) ||
+        (tab?.id != null && entry.tabId === tab.id && (!host || entry.host === host)) ||
+        (host && entry.host === host)
+      ) || null;
+      const today = state.dailyStats[BlockerStats.dayKey()] || BlockerStats.emptyDay();
+      const weekDays = BlockerStats.lastNDays(7);
+      return {
+        ok: true,
+        tabId: tab?.id ?? null,
+        attempt,
+        settings: state.settings,
+        pauseSeconds: pauseSecondsForNow(state.settings, state.blockAttempts),
+        afterPass: Boolean(message.afterPass),
+        summary: {
+          todayParked: parkedCount(today),
+          weekDays: BlockerStats.consistencyDays(state.dailyStats, weekDays)
+        }
+      };
+    }
+
+    case "RECORD_DECISION": {
+      const attemptId = message.attemptId;
+      if (!attemptId) return { ok: false, error: "Kein Versuch angegeben." };
+      const patch = {};
+      if (message.reason) patch.reason = message.reason;
+      if (message.outcome) patch.outcome = message.outcome;
+      return resolveAttempt(attemptId, patch);
+    }
+
+    case "BACK_TO_TASK": {
+      const tabId = sender.tab?.id ?? message.tabId;
+      const result = message.attemptId
+        ? await resolveAttempt(message.attemptId, {
+            outcome: message.outcome || "redirected",
+            reason: message.reason
+          })
+        : { ok: true };
+      const prevUrl = message.prevUrl || "";
+      if (tabId != null && prevUrl && isHttpUrl(prevUrl) && !findBlockEntry(prevUrl, (await getState()).blocklist)) {
+        await chrome.tabs.update(tabId, { url: prevUrl });
+      } else if (tabId != null) {
+        try {
+          await chrome.tabs.remove(tabId);
+        } catch {
+          // Tab already closed.
+        }
+      }
+      return result;
+    }
+
+    case "START_PASS": {
+      const tabId = sender.tab?.id ?? message.tabId;
+      const url = message.url || "";
+      const host = hostnameOf(url);
+      if (tabId == null || !host || !isHttpUrl(url)) {
+        return { ok: false, error: "Pass konnte nicht gestartet werden." };
+      }
+      const state = await getState();
+      const minutes = clampNumber(message.minutes, 3, 10, state.settings.passMinutes);
+      const pass = {
+        host,
+        tabId,
+        url,
+        attemptId: message.attemptId || "",
+        startedAt: now(),
+        expiresAt: now() + minutes * 60 * 1000
+      };
+      if (message.attemptId) {
+        await resolveAttempt(message.attemptId, {
+          outcome: "passed",
+          reason: message.reason,
+          passMinutes: minutes
+        });
+      }
+      const latest = await getState();
+      const passes = [pass, ...latest.passes.filter((entry) => !(entry.tabId === tabId && entry.host === host))];
+      await setState({ passes });
+      await schedulePassAlarm(pass);
+      await chrome.tabs.update(tabId, { url });
+      return { ok: true, pass };
+    }
+
+    case "GET_DASHBOARD_DATA": {
+      const state = await getState();
+      const week = BlockerStats.weekKey();
+      let reflections = state.weeklyReflections;
+      if (!reflections.some((item) => item.week === week)) {
+        const reflection = BlockerPatterns.weeklyReflection(state.blockAttempts, state.dailyStats, BlockerStats);
+        reflections = [reflection, ...reflections].slice(0, 26);
+        await setState({ weeklyReflections: reflections });
+      }
+      const baseline = maybeUpdateBaseline(state);
+      if (baseline && !state.baseline) await setState({ baseline });
+      return {
+        ok: true,
+        visits: state.visits,
+        blocklist: state.blocklist,
+        settings: state.settings,
+        blockAttempts: state.blockAttempts,
+        dailyStats: state.dailyStats,
+        baseline: baseline || state.baseline,
+        milestones: evaluateMilestones(state),
+        weeklyReflections: reflections,
+        summary: summaryForPopup(state)
+      };
+    }
+
+    case "SET_SETTINGS": {
+      return enqueue(async () => {
+        const state = await getState();
+        const settings = normalizeSettings({ ...state.settings, ...(message.settings || {}) });
+        if (!isValidRedirectUrl(settings.redirectUrl)) {
+          return { ok: false, error: "Bitte eine gültige http- oder https-URL angeben." };
+        }
+        await setState({ settings });
+        return { ok: true, settings };
+      });
     }
 
     case "BLOCK_HOST": {
@@ -452,12 +1004,18 @@ async function handleMessage(message, sender) {
 
     case "UNBLOCK_HOST": {
       const host = normalizeHost(message.host);
-      return enqueue(async () => {
-        const state = await getState();
-        const blocklist = state.blocklist.filter((entry) => normalizeHost(entry.host) !== host);
+      const state = await getState();
+      const blocklist = state.blocklist.filter((entry) => normalizeHost(entry.host) !== host);
+      const open = state.blockAttempts.filter((attempt) =>
+        attempt.host === host && (!attempt.outcome || attempt.outcome === "unknown")
+      );
+      await enqueue(async () => {
         await setState({ blocklist });
-        return { ok: true, blocklist };
       });
+      for (const attempt of open) {
+        await resolveAttempt(attempt.id, { outcome: "bypassed" });
+      }
+      return { ok: true, blocklist };
     }
 
     case "SET_REDIRECT_URL": {
@@ -467,7 +1025,7 @@ async function handleMessage(message, sender) {
       }
       return enqueue(async () => {
         const state = await getState();
-        const settings = { ...state.settings, redirectUrl };
+        const settings = normalizeSettings({ ...state.settings, redirectUrl });
         await setState({ settings });
         return { ok: true, settings };
       });
@@ -476,6 +1034,40 @@ async function handleMessage(message, sender) {
     case "CLEAR_VISITS": {
       return enqueue(async () => {
         await setState({ visits: [] });
+        return { ok: true };
+      });
+    }
+
+    case "EXPORT_DATA": {
+      const state = await getState();
+      return {
+        ok: true,
+        data: {
+          exportedAt: new Date().toISOString(),
+          schemaVersion: SCHEMA_VERSION,
+          visits: state.visits,
+          blocklist: state.blocklist,
+          settings: state.settings,
+          blockAttempts: state.blockAttempts,
+          dailyStats: state.dailyStats,
+          baseline: state.baseline,
+          milestones: state.milestones,
+          weeklyReflections: state.weeklyReflections
+        }
+      };
+    }
+
+    case "CLEAR_STATS": {
+      return enqueue(async () => {
+        await setState({
+          visits: [],
+          blockAttempts: [],
+          dailyStats: {},
+          passes: [],
+          baseline: null,
+          milestones: [],
+          weeklyReflections: []
+        });
         return { ok: true };
       });
     }

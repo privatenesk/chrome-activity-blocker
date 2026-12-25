@@ -1,107 +1,214 @@
 const params = new URLSearchParams(location.search);
 const from = params.get("from") || "";
+const afterPass = params.get("afterPass") === "1";
+const attemptFromQuery = params.get("attempt") || "";
 
 const els = {
+  pause: document.getElementById("step-pause"),
+  main: document.getElementById("step-main"),
+  skip: document.getElementById("btn-skip"),
+  breath: document.getElementById("breath"),
+  breathCopy: document.getElementById("breath-copy"),
+  afterPassCopy: document.getElementById("after-pass-copy"),
+  mainTitle: document.getElementById("main-title"),
+  chips: document.getElementById("reason-chips"),
+  context: document.getElementById("context-line"),
   quote: document.getElementById("quote"),
   method: document.getElementById("method"),
-  next: document.getElementById("btn-next"),
-  fromUrl: document.getElementById("from-url"),
-  statsTitle: document.getElementById("stats-title"),
-  total: document.getElementById("stat-total"),
-  today: document.getElementById("stat-today"),
-  week: document.getElementById("stat-week"),
-  last: document.getElementById("stat-last"),
-  list: document.getElementById("attempt-list")
+  reasonHelp: document.getElementById("reason-help"),
+  back: document.getElementById("btn-back"),
+  reset: document.getElementById("btn-reset"),
+  pass: document.getElementById("btn-pass"),
+  resetBox: document.getElementById("reset-box"),
+  resetTimer: document.getElementById("reset-timer"),
+  dayLine: document.getElementById("day-line"),
+  confirm: document.getElementById("confirm"),
+  confirmCopy: document.getElementById("confirm-copy")
 };
 
-let supportIndex = 0;
+const state = {
+  attempt: null,
+  settings: { pauseSeconds: 6, passMinutes: 5 },
+  summary: { todayParked: 0, weekDays: 0 },
+  reason: "",
+  pauseSeconds: 6,
+  tabId: null,
+  resetUsed: false
+};
 
-function hostnameOf(url) {
-  try {
-    return new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
-  } catch {
-    return "";
+function send(message) {
+  if (!globalThis.chrome?.runtime?.sendMessage) {
+    return Promise.resolve({ ok: false });
   }
+  return chrome.runtime.sendMessage(message);
 }
 
-function formatTimestamp(value) {
-  return new Date(value).toLocaleString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
+function setHidden(element, hidden) {
+  element.classList.toggle("hidden", hidden);
 }
 
-function startOfDay(date = new Date()) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-}
-
-function renderSupport(index) {
-  const items = window.AUDHD_SUPPORT || [];
-  if (!items.length) return;
-  supportIndex = ((index % items.length) + items.length) % items.length;
-  const item = items[supportIndex];
+function renderSupport(reason) {
+  const item = window.supportForReason
+    ? window.supportForReason(reason, state.summary.todayParked)
+    : (window.AUDHD_SUPPORT || [])[0];
+  if (!item) return;
   els.quote.textContent = item.quote;
   els.method.textContent = item.method;
 }
 
-function renderStats(attempts, host) {
-  const mine = attempts.filter((entry) => entry.host === host);
-  const todayStart = startOfDay();
-  const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const todayCount = mine.filter((entry) => entry.at >= todayStart).length;
-  const weekCount = mine.filter((entry) => entry.at >= weekStart).length;
+function renderDayLine() {
+  els.dayLine.textContent = `Heute schon ${state.summary.todayParked}× umgelenkt · Diese Woche ${state.summary.weekDays} von 7 Tagen`;
+}
 
-  els.statsTitle.textContent = host || "Diese Seite";
-  els.total.textContent = String(mine.length);
-  els.today.textContent = String(todayCount);
-  els.week.textContent = String(weekCount);
-
-  if (!mine.length) {
-    els.last.textContent = "Noch kein früherer Versuch gespeichert.";
-    els.list.innerHTML = "";
-    return;
+function renderContext() {
+  const prev = state.attempt?.prevHost;
+  if (prev) {
+    els.context.textContent = `Du warst gerade auf ${prev}. Ein kleiner Schritt zurück?`;
+  } else {
+    els.context.textContent = "Ein kleiner Schritt zurück?";
   }
-
-  els.last.textContent = `Letzter Versuch: ${formatTimestamp(mine[0].at)}`;
-  els.list.innerHTML = "";
-  for (const entry of mine.slice(0, 8)) {
-    const item = document.createElement("li");
-    item.textContent = formatTimestamp(entry.at);
-    els.list.append(item);
+  if ((state.attempt?.autopilotScore || 0) >= 0.5) {
+    els.context.textContent += " Sah nach Auto-Pilot aus.";
   }
 }
 
-async function loadStats() {
-  const host = hostnameOf(from);
-  els.fromUrl.textContent = from || "Die ursprüngliche Adresse wurde nicht übergeben.";
-
-  if (!globalThis.chrome?.storage?.local) {
-    renderStats([], host);
-    return;
+function showMain() {
+  setHidden(els.pause, true);
+  setHidden(els.main, false);
+  if (afterPass) {
+    els.mainTitle.textContent = "Weiter zurück oder nochmal kurz?";
+    document.getElementById("after-pass-label").textContent = "Pass beendet";
+    els.afterPassCopy.hidden = true;
   }
-
-  const data = await chrome.storage.local.get("blockAttempts");
-  const attempts = Array.isArray(data.blockAttempts) ? data.blockAttempts : [];
-  renderStats(attempts, host);
-
-  const mine = attempts.filter((entry) => entry.host === host);
-  renderSupport(Math.max(0, mine.length - 1));
 }
 
-els.next.addEventListener("click", () => {
-  renderSupport(supportIndex + 1);
+function startPause() {
+  const seconds = state.pauseSeconds || 6;
+  els.breath.style.animationDuration = `${seconds}s`;
+  let left = seconds;
+  els.breathCopy.textContent = "Einatmen …";
+  const tick = setInterval(() => {
+    left -= 1;
+    els.breathCopy.textContent = left > seconds / 2 ? "Einatmen …" : "Ausatmen …";
+    if (left <= 0) {
+      clearInterval(tick);
+      showMain();
+    }
+  }, 1000);
+}
+
+function formatTimer(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+async function parkAndLeave(outcome) {
+  const result = await send({
+    type: "RECORD_DECISION",
+    attemptId: state.attempt?.id,
+    outcome,
+    reason: state.reason
+  });
+  const parked = result?.summary?.todayParked ?? state.summary.todayParked + 1;
+  els.confirmCopy.textContent = `Heute schon ${parked}×`;
+  setHidden(els.confirm, false);
+  setTimeout(() => {
+    send({
+      type: "BACK_TO_TASK",
+      attemptId: state.attempt?.id,
+      prevUrl: state.attempt?.prevUrl || "",
+      outcome,
+      reason: state.reason
+    });
+  }, 1200);
+}
+
+async function loadContext() {
+  const fallback = {
+    ok: true,
+    attempt: {
+      id: "preview",
+      prevHost: "github.com",
+      prevUrl: "https://github.com/",
+      autopilotScore: 0.5
+    },
+    settings: { pauseSeconds: 6, passMinutes: 5 },
+    pauseSeconds: 6,
+    summary: { todayParked: 3, weekDays: 5 }
+  };
+
+  const result = globalThis.chrome?.runtime?.sendMessage
+    ? await send({
+        type: "GET_BLOCK_CONTEXT",
+        from,
+        attemptId: attemptFromQuery,
+        afterPass
+      })
+    : fallback;
+
+  if (result?.ok) {
+    state.attempt = result.attempt;
+    state.settings = result.settings || state.settings;
+    state.pauseSeconds = result.pauseSeconds || state.settings.pauseSeconds || 6;
+    state.summary = result.summary || state.summary;
+    state.tabId = result.tabId;
+  }
+
+  els.pass.textContent = `${state.settings.passMinutes || 5} Min bewusst ansehen`;
+  renderSupport("");
+  renderContext();
+  renderDayLine();
+  startPause();
+}
+
+els.skip.addEventListener("click", showMain);
+
+els.chips.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-reason]");
+  if (!button) return;
+  state.reason = button.dataset.reason;
+  [...els.chips.querySelectorAll(".chip")].forEach((chip) => {
+    chip.classList.toggle("active", chip === button);
+  });
+  const help = window.AUDHD_REASON_HELP?.[state.reason] || "";
+  els.reasonHelp.textContent = help.replace("[vorherige Seite]", state.attempt?.prevHost || "deine Aufgabe");
+  setHidden(els.reasonHelp, !help);
+  renderSupport(state.reason);
+  if (state.attempt?.id) {
+    await send({ type: "RECORD_DECISION", attemptId: state.attempt.id, reason: state.reason });
+  }
 });
 
-if (globalThis.chrome?.storage?.onChanged) {
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.blockAttempts) {
-      loadStats();
-    }
-  });
-}
+els.back.addEventListener("click", () => {
+  parkAndLeave(state.resetUsed ? "reset" : "redirected");
+});
 
-renderSupport(0);
-loadStats();
+els.reset.addEventListener("click", () => {
+  state.resetUsed = true;
+  setHidden(els.resetBox, false);
+  const endsAt = Date.now() + 2 * 60 * 1000;
+  const tick = () => {
+    const left = endsAt - Date.now();
+    els.resetTimer.textContent = formatTimer(left);
+    if (left <= 0) {
+      els.resetTimer.textContent = "0:00";
+      return;
+    }
+    setTimeout(tick, 250);
+  };
+  tick();
+});
+
+els.pass.addEventListener("click", async () => {
+  await send({
+    type: "START_PASS",
+    attemptId: state.attempt?.id,
+    url: from,
+    minutes: state.settings.passMinutes,
+    reason: state.reason
+  });
+});
+
+loadContext();

@@ -3,41 +3,57 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Seite geblockt</title>
+    <title>Kurz innehalten</title>
     <link rel="stylesheet" href="blocked.css" />
   </head>
   <body>
-    <section class="half upper">
-      <p class="eyebrow">Für diesen Moment</p>
-      <h1>Kurz raus aus dem Muster</h1>
-      <blockquote id="quote">Ein kleiner Kreis, den ich schließe, zählt mehr als alles, was noch offen ist.</blockquote>
-      <p class="method" id="method">
-        Steh auf. Spür beide Füße. Nenn eine Sache, die heute schon erledigt ist.
-      </p>
-      <button type="button" class="next" id="btn-next">Anderer Impuls</button>
-    </section>
+    <main class="shell">
+      <section class="panel pause" id="step-pause">
+        <p class="eyebrow">Kurz innehalten</p>
+        <h1>Ein Atemzug reicht</h1>
+        <div class="breath" id="breath" aria-hidden="true"></div>
+        <p class="breath-copy" id="breath-copy">Einatmen …</p>
+        <button type="button" class="link-btn" id="btn-skip">Überspringen</button>
+      </section>
 
-    <section class="half lower">
-      <p class="eyebrow">Versuche</p>
-      <h2 id="stats-title">Diese Seite</h2>
-      <p class="from" id="from-url">Unbekannte Adresse</p>
-      <div class="stats">
-        <div>
-          <strong id="stat-total">0</strong>
-          <span>Versuche gesamt</span>
+      <section class="panel hidden" id="step-main">
+        <p class="eyebrow" id="after-pass-label">Was ist gerade los?</p>
+        <h1 id="main-title">Was ist gerade los?</h1>
+        <p class="lead" id="after-pass-copy" hidden>Weiter zurück oder nochmal kurz?</p>
+
+        <div class="chips" id="reason-chips">
+          <button type="button" class="chip" data-reason="autopilot">Auto-Pilot</button>
+          <button type="button" class="chip" data-reason="overwhelm">Überforderung</button>
+          <button type="button" class="chip" data-reason="boredom">Langeweile</button>
+          <button type="button" class="chip" data-reason="break">Kurze Pause</button>
+          <button type="button" class="chip" data-reason="intentional">Bewusst gewollt</button>
         </div>
-        <div>
-          <strong id="stat-today">0</strong>
-          <span>Heute</span>
+
+        <p class="context" id="context-line">Ein kleiner Schritt zurück?</p>
+        <blockquote id="quote">Ein kleiner Kreis, den ich schließe, zählt mehr als alles, was noch offen ist.</blockquote>
+        <p class="method" id="method">Steh auf. Spür beide Füße.</p>
+        <p class="reason-help hidden" id="reason-help"></p>
+
+        <div class="actions" id="actions">
+          <button type="button" class="btn btn-primary" id="btn-back">Zurück zur Aufgabe</button>
+          <button type="button" class="btn btn-ghost" id="btn-reset">2-Min-Reset</button>
+          <button type="button" class="btn btn-ghost" id="btn-pass">5 Min bewusst ansehen</button>
         </div>
-        <div>
-          <strong id="stat-week">0</strong>
-          <span>Letzte 7 Tage</span>
+
+        <div class="reset hidden" id="reset-box">
+          <p class="eyebrow">2-Minuten-Reset</p>
+          <p class="timer" id="reset-timer">2:00</p>
+          <p class="method">Wasser holen, Fenster öffnen oder einmal den Raum wechseln.</p>
         </div>
-      </div>
-      <p class="last" id="stat-last">Noch kein früherer Versuch gespeichert.</p>
-      <ol class="attempts" id="attempt-list"></ol>
-    </section>
+
+        <p class="dayline" id="day-line">Heute schon 0× umgelenkt · Diese Woche 0 von 7 Tagen</p>
+      </section>
+
+      <section class="confirm hidden" id="confirm">
+        <p class="confirm-kicker">Impuls geparkt +1</p>
+        <p id="confirm-copy">Heute schon 1×</p>
+      </section>
+    </main>
 
     <script src="support.js"></script>
     <script src="blocked.js"></script>

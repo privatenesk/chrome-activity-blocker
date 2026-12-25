@@ -1,5 +1,7 @@
 const els = {
   visitCount: document.getElementById("visit-count"),
+  summaryLine: document.getElementById("summary-line"),
+  btnDashboard: document.getElementById("btn-dashboard"),
   currentTitle: document.getElementById("current-title"),
   currentUrl: document.getElementById("current-url"),
   blockMenu: document.getElementById("block-menu"),
@@ -10,6 +12,13 @@ const els = {
   btnBlock: document.getElementById("btn-block"),
   btnSkip: document.getElementById("btn-skip"),
   btnUnblockCurrent: document.getElementById("btn-unblock-current"),
+  unblockConfirm: document.getElementById("unblock-confirm"),
+  btnKeepBlock: document.getElementById("btn-keep-block"),
+  btnConfirmUnblock: document.getElementById("btn-confirm-unblock"),
+  pauseSeconds: document.getElementById("pause-seconds"),
+  passMinutes: document.getElementById("pass-minutes"),
+  weeklyGoal: document.getElementById("weekly-goal"),
+  btnSaveSettings: document.getElementById("btn-save-settings"),
   redirectUrl: document.getElementById("redirect-url"),
   btnSaveRedirect: document.getElementById("btn-save-redirect"),
   redirectHint: document.getElementById("redirect-hint"),
@@ -24,6 +33,8 @@ const els = {
 let popupState = null;
 let promptDismissed = false;
 let redirectDirty = false;
+let settingsDirty = false;
+let pendingUnblockHost = "";
 
 function send(message) {
   return chrome.runtime.sendMessage(message);
@@ -57,6 +68,17 @@ function showStatus(text, kind = "ok") {
   els.actionStatus.textContent = text;
   els.actionStatus.className = `status ${kind}`;
   setHidden(els.actionStatus, !text);
+}
+
+function askUnblock(host) {
+  pendingUnblockHost = host;
+  setHidden(els.unblockConfirm, false);
+}
+
+function renderSummary(summary) {
+  const today = summary?.todayParked || 0;
+  const week = summary?.weekDays || 0;
+  els.summaryLine.textContent = `Heute: ${today}× umgelenkt · Woche: ${week} von 7`;
 }
 
 function renderCurrentSite(tab) {
@@ -126,13 +148,7 @@ function renderBlocklist(blocklist) {
     remove.type = "button";
     remove.className = "btn btn-ghost";
     remove.textContent = "Entfernen";
-    remove.addEventListener("click", async () => {
-      const result = await send({ type: "UNBLOCK_HOST", host: entry.host });
-      if (result?.ok) {
-        showStatus("Seite wurde von der Blockliste entfernt.");
-        await refresh();
-      }
-    });
+    remove.addEventListener("click", () => askUnblock(entry.host));
 
     main.append(title, meta);
     item.append(main, remove);
@@ -191,13 +207,19 @@ function renderSettings(settings, defaultBlockedUrl) {
   if (!redirectDirty) {
     els.redirectUrl.value = settings.redirectUrl || "";
   }
+  if (!settingsDirty) {
+    els.pauseSeconds.value = String(settings.pauseSeconds || 6);
+    els.passMinutes.value = String(settings.passMinutes || 5);
+    els.weeklyGoal.value = String(settings.weeklyGoalDays || 5);
+  }
   els.redirectHint.textContent = settings.redirectUrl
-    ? `Aktuell: ${settings.redirectUrl}`
-    : `Standard: ${defaultBlockedUrl}`;
+    ? `Gespeichert: ${settings.redirectUrl}. Die Hilfe bleibt trotzdem auf ${defaultBlockedUrl}.`
+    : "Geblockte Aufrufe landen auf der lokalen Hilfeseite, damit Pause und Ausweg erhalten bleiben.";
 }
 
 function render(state) {
   popupState = state;
+  renderSummary(state.summary);
   renderCurrentSite(state.tab);
   renderSettings(state.settings, state.defaultBlockedUrl);
   renderBlocklist(state.blocklist);
@@ -212,6 +234,10 @@ async function refresh() {
   }
   render(state);
 }
+
+els.btnDashboard.addEventListener("click", () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
+});
 
 els.btnBlock.addEventListener("click", async () => {
   if (!popupState?.tab?.hostname) return;
@@ -235,15 +261,55 @@ els.btnSkip.addEventListener("click", () => {
   renderCurrentSite(popupState?.tab || null);
 });
 
-els.btnUnblockCurrent.addEventListener("click", async () => {
+els.btnUnblockCurrent.addEventListener("click", () => {
   if (!popupState?.tab?.hostname) return;
-  const result = await send({ type: "UNBLOCK_HOST", host: popupState.tab.hostname });
+  askUnblock(popupState.tab.hostname);
+});
+
+els.btnKeepBlock.addEventListener("click", () => {
+  pendingUnblockHost = "";
+  setHidden(els.unblockConfirm, true);
+});
+
+els.btnConfirmUnblock.addEventListener("click", async () => {
+  if (!pendingUnblockHost) return;
+  const result = await send({ type: "UNBLOCK_HOST", host: pendingUnblockHost });
+  pendingUnblockHost = "";
+  setHidden(els.unblockConfirm, true);
   if (!result?.ok) {
     showStatus(result?.error || "Aufheben fehlgeschlagen.", "error");
     return;
   }
   showStatus("Blockierung aufgehoben.");
   await refresh();
+});
+
+els.btnSaveSettings.addEventListener("click", async () => {
+  const result = await send({
+    type: "SET_SETTINGS",
+    settings: {
+      pauseSeconds: Number(els.pauseSeconds.value),
+      passMinutes: Number(els.passMinutes.value),
+      weeklyGoalDays: Number(els.weeklyGoal.value)
+    }
+  });
+  if (!result?.ok) {
+    showStatus(result?.error || "Einstellungen konnten nicht gespeichert werden.", "error");
+    return;
+  }
+  settingsDirty = false;
+  showStatus("Einstellungen gespeichert.");
+  await refresh();
+});
+
+els.pauseSeconds.addEventListener("input", () => {
+  settingsDirty = true;
+});
+els.passMinutes.addEventListener("input", () => {
+  settingsDirty = true;
+});
+els.weeklyGoal.addEventListener("input", () => {
+  settingsDirty = true;
 });
 
 els.btnSaveRedirect.addEventListener("click", async () => {

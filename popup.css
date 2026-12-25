@@ -173,15 +173,41 @@ h2 {
   margin-top: 6px;
 }
 
-input[type="url"] {
+input[type="url"],
+input[type="number"] {
   flex: 1;
   min-width: 0;
+  width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px 10px;
   background: #fff;
   color: var(--ink);
   font: inherit;
+}
+
+input[type="number"] {
+  margin-bottom: 8px;
+}
+
+.summary-card {
+  display: grid;
+  gap: 10px;
+}
+
+.summary-line {
+  margin: 0;
+  font-weight: 700;
+}
+
+.confirm-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.save-settings {
+  width: 100%;
+  margin-top: 4px;
 }
 
 .btn,

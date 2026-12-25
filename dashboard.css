@@ -1,0 +1,115 @@
+:root {
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 32px min(6vw, 48px) 64px;
+  color: #1c1915;
+  font: 16px/1.5 "Avenir Next", "Segoe UI", sans-serif;
+  background: #f4f1ea;
+}
+
+.hero { margin-bottom: 24px; }
+
+.eyebrow,
+.label {
+  margin: 0 0 6px;
+  color: #0f6e62;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1, h2, .lead, .big, .muted { margin: 0; }
+
+h1 { font-size: 36px; }
+h2 { font-size: 20px; margin-bottom: 12px; }
+
+.lead, .muted { color: #6f675c; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.card {
+  background: #fffdf8;
+  border: 1px solid #e4dccf;
+  border-radius: 18px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 10px 30px rgba(48, 36, 18, 0.06);
+}
+
+.big {
+  font-size: 36px;
+  font-weight: 700;
+}
+
+.ring-card { text-align: center; }
+.ring-card svg { max-width: 120px; }
+
+.dots {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #e4dccf;
+}
+
+.dot.on { background: #0f6e62; }
+
+.section-head, .range, .actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chip, .btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chip { background: #efe8db; }
+.chip.active { background: #0f6e62; color: white; }
+.btn-primary { background: #0f6e62; color: white; border-radius: 12px; }
+.btn-ghost { background: #efe8db; border-radius: 12px; }
+
+.plain {
+  margin: 12px 0 0;
+  padding-left: 18px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th, td {
+  text-align: left;
+  padding: 8px 6px;
+  border-top: 1px solid #e4dccf;
+  font-size: 14px;
+}
+
+.actions { justify-content: flex-start; flex-wrap: wrap; }
+
+@media (max-width: 860px) {
+  .grid { grid-template-columns: 1fr; }
+}

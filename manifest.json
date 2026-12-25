@@ -1,13 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Seiten-Tracker & Blocker",
-  "version": "1.1.0",
-  "description": "Trackt besuchte Webseiten lokal und blockiert ausgewählte Seiten per Weiterleitung.",
+  "version": "1.2.0",
+  "description": "Trackt besuchte Webseiten lokal und hilft im Moment des Impulses, geblockte Seiten umzulenken.",
   "permissions": [
     "storage",
     "tabs",
     "webNavigation",
-    "idle"
+    "idle",
+    "alarms",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "http://*/*",

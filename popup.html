@@ -15,6 +15,11 @@
       <span class="badge" id="visit-count">0 Besuche</span>
     </header>
 
+    <section class="card summary-card">
+      <p class="summary-line" id="summary-line">Heute: 0× umgelenkt · Woche: 0 von 7</p>
+      <button type="button" class="btn btn-primary" id="btn-dashboard">Dashboard öffnen</button>
+    </section>
+
     <section class="card current-site">
       <p class="label">Aktuelle Seite</p>
       <p class="site-title" id="current-title">Wird geladen …</p>
@@ -38,21 +43,43 @@
       <button type="button" class="btn btn-ghost btn-block-lg" id="btn-unblock-current">Blockierung aufheben</button>
     </section>
 
+    <section class="card hidden" id="unblock-confirm">
+      <p class="label">Kurz nachfragen</p>
+      <p class="menu-copy">Gerade im Impuls? Lieber 5-Min-Pass statt Blocker aus.</p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-primary" id="btn-keep-block">Blocker behalten</button>
+        <button type="button" class="btn btn-ghost" id="btn-confirm-unblock">Trotzdem aufheben</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Hilfe im Moment</h2>
+      </div>
+      <label class="label" for="pause-seconds">Pause in Sekunden</label>
+      <input id="pause-seconds" type="number" min="5" max="8" step="1" />
+      <label class="label" for="pass-minutes">Pass in Minuten</label>
+      <input id="pass-minutes" type="number" min="3" max="10" step="1" />
+      <label class="label" for="weekly-goal">Wochenziel in Tagen</label>
+      <input id="weekly-goal" type="number" min="1" max="7" step="1" />
+      <button type="button" class="btn btn-primary save-settings" id="btn-save-settings">Einstellungen speichern</button>
+    </section>
+
     <section class="card">
       <div class="section-head">
         <h2>Weiterleitung</h2>
       </div>
-      <label class="label" for="redirect-url">Zielseite für geblockte Aufrufe</label>
+      <label class="label" for="redirect-url">Eigene Zielseite, optional</label>
       <div class="inline-form">
         <input
           id="redirect-url"
           type="url"
-          placeholder="Leer lassen für die lokale blocked.html"
+          placeholder="Hilfe bleibt auf der lokalen blocked.html"
           spellcheck="false"
         />
         <button type="button" class="btn btn-primary" id="btn-save-redirect">Speichern</button>
       </div>
-      <p class="hint" id="redirect-hint">Standard: lokale blocked.html im Add-on.</p>
+      <p class="hint" id="redirect-hint">Geblockte Aufrufe landen auf der lokalen Hilfeseite, damit Pause und Ausweg erhalten bleiben.</p>
     </section>
 
     <section class="card">
