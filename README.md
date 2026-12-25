@@ -4,9 +4,9 @@ Chrome-Add-on (Manifest V3) zum lokalen Tracken besuchter Webseiten und zum Begl
 
 ## Funktionen
 
-- Activity-Tracking: URL, Startzeit und Dauer jedes Besuchs in `chrome.storage.local`
+- Activity-Tracking: URL (ohne Query-Parameter), Startzeit und Dauer jedes Besuchs in `chrome.storage.local`
 - Großer eigener Menüpunkt **Blocken** im Toolbar-Popup
-- Blockliste mit Weiterleitung auf die lokale Hilfeseite `blocked.html`
+- Blockliste mit Weiterleitung auf die lokale Hilfeseite `blocked.html`; ein geblockter Host gilt auch für alle Subdomains
 - Blockseite mit kurzer Pause, optionalem Impuls-Check und fairen Auswegen: zurück zur Aufgabe, 2-Minuten-Reset oder bewusster Timer-Pass
 - Positive Tageszeile statt reiner Versuchszahlen
 - Dashboard mit Umlenk-Quote, Fokus-Zeit, Konsistenz, Heatmap, Absprüngen und Wochen-Spiegel
@@ -38,4 +38,14 @@ Alles bleibt lokal im Browserprofil:
 - `passes` für laufende Timer-Pässe
 - `baseline`, `milestones`, `weeklyReflections`
 
+Neue Einträge in Besuchen und Versuchen sowie der Export enthalten URLs nur ohne Query-Parameter und Fragment. Ausnahme im lokalen Speicher: laufende Sitzungen und Pässe sowie die vorherige Seite eines Versuchs, damit der Rückweg funktioniert.
+
 Eine eigene Redirect-URL kann gespeichert werden. Geblockte Aufrufe bleiben trotzdem auf der Hilfeseite, damit Pause und Ausweg nicht verloren gehen.
+
+## Tests
+
+Mit Node.js ab Version 20, ohne weitere Abhängigkeiten:
+
+```bash
+node --test
+```

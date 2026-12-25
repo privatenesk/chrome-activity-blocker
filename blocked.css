@@ -208,3 +208,8 @@ blockquote {
     max-width: none;
   }
 }
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

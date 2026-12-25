@@ -70,8 +70,11 @@
   }
 
   function lastNDays(count, from = Date.now()) {
-    const start = startOfDay(from);
-    return Array.from({ length: count }, (_, index) => dayKey(start - (count - 1 - index) * DAY_MS));
+    // Calendar arithmetic instead of fixed 24h steps, because DST days have 23 or 25 hours.
+    const date = new Date(from);
+    return Array.from({ length: count }, (_, index) =>
+      dayKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() - (count - 1 - index)).getTime())
+    );
   }
 
   function sumDays(dailyStats, keys) {
