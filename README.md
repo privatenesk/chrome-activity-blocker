@@ -5,8 +5,9 @@ Chrome-Add-on (Manifest V3) zum lokalen Tracken besuchter Webseiten und zum Bloc
 ## Funktionen
 
 - Activity-Tracking: URL, Startzeit und Dauer jedes Besuchs in `chrome.storage.local`
-- Toolbar-Popup mit Untermenü: aktuelle Seite blocken oder nicht blocken
+- Großer eigener Menüpunkt **Blocken** im Toolbar-Popup
 - Blockliste mit Weiterleitung auf eine einstellbare URL (Standard: `blocked.html`)
+- Blockseite: oben kurze AuDHD-Impulse, unten Statistik der bisherigen Versuche
 - Blockliste im Popup einsehen und Einträge entfernen
 
 ## Installation
@@ -19,7 +20,7 @@ Chrome-Add-on (Manifest V3) zum lokalen Tracken besuchter Webseiten und zum Bloc
 ## Nutzung
 
 - Symbol in der Toolbar anklicken
-- Im Untermenü **Blocken** oder **Nicht blocken** wählen
+- Über den großen Menüpunkt **Blocken** die aktuelle Seite sperren
 - Geblockte Hosts erscheinen in der Blockliste und können dort entfernt werden
 - Optional eine eigene Redirect-URL speichern; leer lassen für die lokale Hinweisseite
 

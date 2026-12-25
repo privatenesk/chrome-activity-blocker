@@ -19,24 +19,23 @@
       <p class="label">Aktuelle Seite</p>
       <p class="site-title" id="current-title">Wird geladen …</p>
       <p class="site-url" id="current-url"></p>
-
-      <div class="submenu" id="block-submenu">
-        <p class="submenu-title">Soll diese Webseite geblockt werden?</p>
-        <div class="submenu-actions">
-          <button type="button" class="btn btn-danger" id="btn-block">Blocken</button>
-          <button type="button" class="btn btn-ghost" id="btn-skip">Nicht blocken</button>
-        </div>
-      </div>
-
-      <div class="submenu hidden" id="blocked-submenu">
-        <p class="submenu-title">Diese Webseite ist geblockt.</p>
-        <div class="submenu-actions">
-          <button type="button" class="btn btn-ghost" id="btn-unblock-current">Blockierung aufheben</button>
-        </div>
-      </div>
-
       <p class="hint hidden" id="site-hint"></p>
       <p class="status hidden" id="action-status"></p>
+    </section>
+
+    <section class="menu-item" id="block-menu">
+      <p class="label">Menüpunkt</p>
+      <h2>Diese Seite blocken</h2>
+      <p class="menu-copy" id="block-menu-copy">Nimmt die aktuelle Webseite in die Blockliste auf.</p>
+      <button type="button" class="btn btn-danger btn-block-lg" id="btn-block">Blocken</button>
+      <button type="button" class="link-btn skip-btn" id="btn-skip">Nicht blocken</button>
+    </section>
+
+    <section class="menu-item hidden" id="blocked-menu">
+      <p class="label">Menüpunkt</p>
+      <h2>Seite ist geblockt</h2>
+      <p class="menu-copy">Diese Webseite steht bereits auf der Blockliste.</p>
+      <button type="button" class="btn btn-ghost btn-block-lg" id="btn-unblock-current">Blockierung aufheben</button>
     </section>
 
     <section class="card">

@@ -22,8 +22,8 @@ body {
 }
 
 body {
-  width: 380px;
-  max-height: 580px;
+  width: 400px;
+  max-height: 620px;
   overflow: auto;
   background: var(--bg);
   color: var(--ink);
@@ -117,20 +117,41 @@ h2 {
   word-break: break-all;
 }
 
-.submenu {
-  margin-top: 12px;
-  padding: 10px;
-  background: #f7f3ea;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+.menu-item {
+  margin: 8px 12px 12px;
+  padding: 14px;
+  background: #fff7f5;
+  border: 1px solid #efcfc9;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
 }
 
-.submenu-title {
-  margin-bottom: 8px;
-  font-weight: 650;
+.menu-item h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
 }
 
-.submenu-actions,
+.menu-copy {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.btn-block-lg {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  border-radius: 14px;
+  font-size: 18px;
+  letter-spacing: 0.01em;
+}
+
+.skip-btn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  text-align: center;
+}
+
 .inline-form,
 .section-head,
 .row {
@@ -138,7 +159,6 @@ h2 {
   gap: 8px;
 }
 
-.submenu-actions .btn,
 .inline-form .btn {
   flex: 0 0 auto;
 }

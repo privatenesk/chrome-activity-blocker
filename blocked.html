@@ -7,18 +7,39 @@
     <link rel="stylesheet" href="blocked.css" />
   </head>
   <body>
-    <main class="panel">
-      <p class="eyebrow">Seiten-Tracker & Blocker</p>
-      <h1>Diese Seite ist geblockt</h1>
-      <p class="lead">
-        Der Aufruf wurde abgefangen und auf diese lokale Hinweisseite umgeleitet.
+    <section class="half upper">
+      <p class="eyebrow">Für diesen Moment</p>
+      <h1>Kurz raus aus dem Muster</h1>
+      <blockquote id="quote">Ein kleiner Kreis, den ich schließe, zählt mehr als alles, was noch offen ist.</blockquote>
+      <p class="method" id="method">
+        Steh auf. Spür beide Füße. Nenn eine Sache, die heute schon erledigt ist.
       </p>
+      <button type="button" class="next" id="btn-next">Anderer Impuls</button>
+    </section>
+
+    <section class="half lower">
+      <p class="eyebrow">Versuche</p>
+      <h2 id="stats-title">Diese Seite</h2>
       <p class="from" id="from-url">Unbekannte Adresse</p>
-      <p class="note">
-        Du kannst die Blockierung im Add-on-Popup aufheben oder eine andere
-        Weiterleitungsseite festlegen.
-      </p>
-    </main>
+      <div class="stats">
+        <div>
+          <strong id="stat-total">0</strong>
+          <span>Versuche gesamt</span>
+        </div>
+        <div>
+          <strong id="stat-today">0</strong>
+          <span>Heute</span>
+        </div>
+        <div>
+          <strong id="stat-week">0</strong>
+          <span>Letzte 7 Tage</span>
+        </div>
+      </div>
+      <p class="last" id="stat-last">Noch kein früherer Versuch gespeichert.</p>
+      <ol class="attempts" id="attempt-list"></ol>
+    </section>
+
+    <script src="support.js"></script>
     <script src="blocked.js"></script>
   </body>
 </html>

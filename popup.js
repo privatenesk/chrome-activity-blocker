@@ -2,8 +2,9 @@ const els = {
   visitCount: document.getElementById("visit-count"),
   currentTitle: document.getElementById("current-title"),
   currentUrl: document.getElementById("current-url"),
-  blockSubmenu: document.getElementById("block-submenu"),
-  blockedSubmenu: document.getElementById("blocked-submenu"),
+  blockMenu: document.getElementById("block-menu"),
+  blockedMenu: document.getElementById("blocked-menu"),
+  blockMenuCopy: document.getElementById("block-menu-copy"),
   siteHint: document.getElementById("site-hint"),
   actionStatus: document.getElementById("action-status"),
   btnBlock: document.getElementById("btn-block"),
@@ -59,8 +60,8 @@ function showStatus(text, kind = "ok") {
 }
 
 function renderCurrentSite(tab) {
-  setHidden(els.blockSubmenu, true);
-  setHidden(els.blockedSubmenu, true);
+  setHidden(els.blockMenu, true);
+  setHidden(els.blockedMenu, true);
   setHidden(els.siteHint, true);
   els.siteHint.textContent = "";
 
@@ -88,12 +89,13 @@ function renderCurrentSite(tab) {
   }
 
   if (tab.blocked) {
-    setHidden(els.blockedSubmenu, false);
+    setHidden(els.blockedMenu, false);
     return;
   }
 
   if (!promptDismissed) {
-    setHidden(els.blockSubmenu, false);
+    els.blockMenuCopy.textContent = `${tab.hostname || "Diese Seite"} in die Blockliste aufnehmen.`;
+    setHidden(els.blockMenu, false);
   } else {
     els.siteHint.textContent = "Diese Seite bleibt ungeblockt.";
     setHidden(els.siteHint, false);

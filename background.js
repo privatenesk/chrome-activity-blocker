@@ -71,7 +71,8 @@ async function getState() {
     "visits",
     "blocklist",
     "settings",
-    "activeSessions"
+    "activeSessions",
+    "blockAttempts"
   ]);
   return {
     visits: Array.isArray(data.visits) ? data.visits : [],
@@ -79,7 +80,8 @@ async function getState() {
     settings: { ...DEFAULT_SETTINGS, ...(data.settings || {}) },
     activeSessions: data.activeSessions && typeof data.activeSessions === "object"
       ? data.activeSessions
-      : {}
+      : {},
+    blockAttempts: Array.isArray(data.blockAttempts) ? data.blockAttempts : []
   };
 }
 
@@ -101,6 +103,32 @@ async function resolveRedirectTarget(originalUrl, settings, blocklist) {
   return blockedPageUrl(originalUrl);
 }
 
+const recentAttempts = new Map();
+const ATTEMPT_DEDUPE_MS = 4000;
+const MAX_ATTEMPTS = 1000;
+
+async function recordBlockAttempt(tabId, url) {
+  const host = hostnameOf(url);
+  if (!host) return;
+
+  const key = `${tabId}:${host}`;
+  const stamped = now();
+  const previous = recentAttempts.get(key);
+  if (previous && stamped - previous < ATTEMPT_DEDUPE_MS) {
+    return;
+  }
+  recentAttempts.set(key, stamped);
+
+  return enqueue(async () => {
+    const state = await getState();
+    const blockAttempts = [
+      { host, url, at: stamped },
+      ...state.blockAttempts
+    ].slice(0, MAX_ATTEMPTS);
+    await setState({ blockAttempts });
+  });
+}
+
 async function maybeRedirect(tabId, url) {
   if (tabId == null || tabId < 0 || !isHttpUrl(url) || isBlockedPage(url)) {
     return false;
@@ -118,6 +146,7 @@ async function maybeRedirect(tabId, url) {
 
   try {
     await chrome.tabs.update(tabId, { url: target });
+    await recordBlockAttempt(tabId, url);
     return true;
   } catch {
     return false;
@@ -262,11 +291,13 @@ async function ensureDefaults() {
       "visits",
       "blocklist",
       "settings",
-      "activeSessions"
+      "activeSessions",
+      "blockAttempts"
     ]);
     const patch = {};
     if (!Array.isArray(data.visits)) patch.visits = [];
     if (!Array.isArray(data.blocklist)) patch.blocklist = [];
+    if (!Array.isArray(data.blockAttempts)) patch.blockAttempts = [];
     if (!data.settings || typeof data.settings !== "object") {
       patch.settings = { ...DEFAULT_SETTINGS };
     }
