@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Seiten-Tracker & Blocker",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Trackt besuchte Webseiten lokal und hilft im Moment des Impulses, geblockte Seiten umzulenken.",
   "permissions": [
     "storage",
@@ -38,12 +38,6 @@
       "js": ["content.js"],
       "run_at": "document_start",
       "all_frames": false
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": ["blocked.html", "blocked.css", "blocked.js", "support.js"],
-      "matches": ["http://*/*", "https://*/*"]
     }
   ]
 }

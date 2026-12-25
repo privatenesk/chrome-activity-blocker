@@ -21,6 +21,7 @@ const els = {
   pass: document.getElementById("btn-pass"),
   resetBox: document.getElementById("reset-box"),
   resetTimer: document.getElementById("reset-timer"),
+  resetCopy: document.getElementById("reset-copy"),
   dayLine: document.getElementById("day-line"),
   confirm: document.getElementById("confirm"),
   confirmCopy: document.getElementById("confirm-copy")
@@ -187,13 +188,18 @@ els.back.addEventListener("click", () => {
 
 els.reset.addEventListener("click", () => {
   state.resetUsed = true;
+  els.reset.disabled = true;
+  els.resetCopy.textContent = "Wasser holen, Fenster öffnen oder einmal den Raum wechseln.";
   setHidden(els.resetBox, false);
   const endsAt = Date.now() + 2 * 60 * 1000;
   const tick = () => {
     const left = endsAt - Date.now();
     els.resetTimer.textContent = formatTimer(left);
     if (left <= 0) {
-      els.resetTimer.textContent = "0:00";
+      els.resetTimer.textContent = "Geschafft";
+      els.resetCopy.textContent = "Zwei Minuten sind um. Wähl jetzt neu: zurück zur Aufgabe, noch ein Reset oder ein bewusster Pass.";
+      els.reset.textContent = "Noch ein 2-Min-Reset";
+      els.reset.disabled = false;
       return;
     }
     setTimeout(tick, 250);

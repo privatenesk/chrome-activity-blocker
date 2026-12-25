@@ -116,7 +116,7 @@ function renderCurrentSite(tab) {
   }
 
   if (!promptDismissed) {
-    els.blockMenuCopy.textContent = `${tab.hostname || "Diese Seite"} in die Blockliste aufnehmen.`;
+    els.blockMenuCopy.textContent = `${tab.hostname || "Diese Seite"} samt Subdomains in die Blockliste aufnehmen.`;
     setHidden(els.blockMenu, false);
   } else {
     els.siteHint.textContent = "Diese Seite bleibt ungeblockt.";
@@ -263,7 +263,7 @@ els.btnSkip.addEventListener("click", () => {
 
 els.btnUnblockCurrent.addEventListener("click", () => {
   if (!popupState?.tab?.hostname) return;
-  askUnblock(popupState.tab.hostname);
+  askUnblock(popupState.tab.blockedHost || popupState.tab.hostname);
 });
 
 els.btnKeepBlock.addEventListener("click", () => {

@@ -21,8 +21,10 @@ const REASONS = new Set(["autopilot", "overwhelm", "boredom", "break", "intentio
 const OUTCOMES = new Set(["redirected", "reset", "passed", "bypassed", "closed", "unknown"]);
 
 let writeChain = Promise.resolve();
+let runtimeChain = Promise.resolve();
 const recentAttempts = new Map();
 
+// Tasks must never await another enqueue() call: the inner task would wait for the outer one forever.
 function enqueue(task) {
   const run = writeChain.then(task, task);
   writeChain = run.catch(() => {});
@@ -55,6 +57,18 @@ function normalizeHost(value) {
     .trim()
     .replace(/^www\./i, "")
     .toLowerCase();
+}
+
+function hostMatches(host, blockedHost) {
+  const base = normalizeHost(blockedHost);
+  return Boolean(host && base) && (host === base || host.endsWith(`.${base}`));
+}
+
+// Query and fragment can carry tokens or search terms, so they are not kept in the history.
+function stripUrl(url) {
+  if (!isHttpUrl(url)) return "";
+  const parsed = new URL(url);
+  return `${parsed.origin}${parsed.pathname}`;
 }
 
 function isExtensionUrl(url) {
@@ -133,11 +147,15 @@ async function setRuntime(runtime) {
   }
 }
 
-async function updateRuntime(mutator) {
-  const runtime = await getRuntime();
-  await mutator(runtime);
-  await setRuntime(runtime);
-  return runtime;
+function updateRuntime(mutator) {
+  const run = runtimeChain.then(async () => {
+    const runtime = await getRuntime();
+    mutator(runtime);
+    await setRuntime(runtime);
+    return runtime;
+  });
+  runtimeChain = run.catch(() => {});
+  return run;
 }
 
 function migrateAttempt(attempt, index) {
@@ -218,14 +236,14 @@ async function setState(partial) {
 function findBlockEntry(url, blocklist) {
   const host = hostnameOf(url);
   if (!host) return null;
-  return blocklist.find((entry) => normalizeHost(entry.host) === host) || null;
+  return blocklist.find((entry) => hostMatches(host, entry.host)) || null;
 }
 
 function activePass(passes, tabId, host) {
   const stamped = now();
   return (passes || []).find((pass) =>
     pass.tabId === tabId &&
-    normalizeHost(pass.host) === host &&
+    hostMatches(host, pass.host) &&
     pass.expiresAt > stamped
   ) || null;
 }
@@ -356,7 +374,7 @@ async function recordBlockAttempt(tabId, url, details) {
     const attempt = {
       id: `${stamped}-${tabId}`,
       host,
-      url,
+      url: stripUrl(url),
       at: stamped,
       tabId,
       prevHost: context.prevHost,
@@ -459,7 +477,7 @@ function visitRecord(session, endedAt) {
   return {
     id: `${session.startedAt}-${session.tabId}-${Math.random().toString(36).slice(2, 8)}`,
     tabId: session.tabId,
-    url: session.url,
+    url: stripUrl(session.url),
     title: session.title || session.hostname || session.url,
     hostname: session.hostname,
     startedAt: session.startedAt,
@@ -589,17 +607,21 @@ async function syncFocusedTab() {
 }
 
 async function expirePasses() {
-  const state = await getState();
-  const stamped = now();
-  const expired = state.passes.filter((pass) => pass.expiresAt <= stamped);
-  const remaining = state.passes.filter((pass) => pass.expiresAt > stamped);
-  if (expired.length !== state.passes.length) {
-    await setState({ passes: remaining });
-  }
+  const { expired, blocklist } = await enqueue(async () => {
+    const state = await getState();
+    const stamped = now();
+    const due = state.passes.filter((pass) => pass.expiresAt <= stamped);
+    if (due.length) {
+      await setState({ passes: state.passes.filter((pass) => pass.expiresAt > stamped) });
+    }
+    return { expired: due, blocklist: state.blocklist };
+  });
   for (const pass of expired) {
     try {
       const tab = await chrome.tabs.get(pass.tabId);
-      if (tab?.id != null) {
+      const currentUrl = tab?.pendingUrl || tab?.url || "";
+      // Only interrupt the tab if it still shows the site the pass was for.
+      if (hostMatches(hostnameOf(currentUrl), pass.host) && findBlockEntry(currentUrl, blocklist)) {
         await chrome.tabs.update(pass.tabId, {
           url: blockedPageUrl(pass.url, { afterPass: 1, attempt: pass.attemptId || "" })
         });
@@ -616,7 +638,6 @@ async function schedulePassAlarm(pass) {
 }
 
 async function restorePassAlarms() {
-  const state = await getState();
   await expirePasses();
   const latest = await getState();
   for (const pass of latest.passes) {
@@ -765,9 +786,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     delete runtime.tabPrev[String(tabId)];
     delete runtime.lastHttpByTab[String(tabId)];
   });
-  getState().then((state) => {
+  enqueue(async () => {
+    const state = await getState();
     const passes = state.passes.filter((pass) => pass.tabId !== tabId);
-    if (passes.length !== state.passes.length) setState({ passes });
+    if (passes.length !== state.passes.length) await setState({ passes });
   });
 });
 
@@ -829,6 +851,7 @@ async function handleMessage(message, sender) {
       const [state, tab] = await Promise.all([getState(), getActiveTab()]);
       const currentUrl = tab?.url || "";
       const currentHost = hostnameOf(currentUrl);
+      const blockEntry = findBlockEntry(currentUrl, state.blocklist);
       return {
         ok: true,
         tab: tab
@@ -838,7 +861,8 @@ async function handleMessage(message, sender) {
               title: tab.title || "",
               hostname: currentHost,
               trackable: isHttpUrl(currentUrl),
-              blocked: Boolean(findBlockEntry(currentUrl, state.blocklist)),
+              blocked: Boolean(blockEntry),
+              blockedHost: blockEntry?.host || "",
               extensionPage: isExtensionUrl(currentUrl)
             }
           : null,
@@ -910,11 +934,11 @@ async function handleMessage(message, sender) {
     case "START_PASS": {
       const tabId = sender.tab?.id ?? message.tabId;
       const url = message.url || "";
-      const host = hostnameOf(url);
-      if (tabId == null || !host || !isHttpUrl(url)) {
+      if (tabId == null || !hostnameOf(url) || !isHttpUrl(url)) {
         return { ok: false, error: "Pass konnte nicht gestartet werden." };
       }
       const state = await getState();
+      const host = normalizeHost(findBlockEntry(url, state.blocklist)?.host) || hostnameOf(url);
       const minutes = clampNumber(message.minutes, 3, 10, state.settings.passMinutes);
       const pass = {
         host,
@@ -931,25 +955,29 @@ async function handleMessage(message, sender) {
           passMinutes: minutes
         });
       }
-      const latest = await getState();
-      const passes = [pass, ...latest.passes.filter((entry) => !(entry.tabId === tabId && entry.host === host))];
-      await setState({ passes });
+      await enqueue(async () => {
+        const latest = await getState();
+        const passes = [pass, ...latest.passes.filter((entry) => !(entry.tabId === tabId && entry.host === host))];
+        await setState({ passes });
+      });
       await schedulePassAlarm(pass);
       await chrome.tabs.update(tabId, { url });
       return { ok: true, pass };
     }
 
     case "GET_DASHBOARD_DATA": {
-      const state = await getState();
-      const week = BlockerStats.weekKey();
-      let reflections = state.weeklyReflections;
-      if (!reflections.some((item) => item.week === week)) {
-        const reflection = BlockerPatterns.weeklyReflection(state.blockAttempts, state.dailyStats, BlockerStats);
-        reflections = [reflection, ...reflections].slice(0, 26);
-        await setState({ weeklyReflections: reflections });
-      }
-      const baseline = maybeUpdateBaseline(state);
-      if (baseline && !state.baseline) await setState({ baseline });
+      const { state, reflections, baseline } = await enqueue(async () => {
+        const current = await getState();
+        // The running week is recalculated on every visit, past weeks stay as they were.
+        const reflection = BlockerPatterns.weeklyReflection(current.blockAttempts, current.dailyStats, BlockerStats);
+        const weeklyReflections = [
+          reflection,
+          ...current.weeklyReflections.filter((item) => item.week !== reflection.week)
+        ].slice(0, 26);
+        const nextBaseline = maybeUpdateBaseline(current);
+        await setState({ weeklyReflections, baseline: nextBaseline });
+        return { state: current, reflections: weeklyReflections, baseline: nextBaseline };
+      });
       return {
         ok: true,
         visits: state.visits,
@@ -957,7 +985,7 @@ async function handleMessage(message, sender) {
         settings: state.settings,
         blockAttempts: state.blockAttempts,
         dailyStats: state.dailyStats,
-        baseline: baseline || state.baseline,
+        baseline,
         milestones: evaluateMilestones(state),
         weeklyReflections: reflections,
         summary: summaryForPopup(state)
@@ -982,35 +1010,46 @@ async function handleMessage(message, sender) {
         return { ok: false, error: "Kein gültiger Hostname." };
       }
 
-      return enqueue(async () => {
+      const blocklist = await enqueue(async () => {
         const state = await getState();
         if (!state.blocklist.some((entry) => normalizeHost(entry.host) === host)) {
           state.blocklist.unshift({
             host,
             addedAt: now(),
-            sampleUrl: message.url || ""
+            sampleUrl: stripUrl(message.url)
           });
           await setState({ blocklist: state.blocklist });
         }
 
-        const tab = await getActiveTab();
-        if (tab?.id != null && hostnameOf(tab.url) === host) {
-          await maybeRedirect(tab.id, tab.url);
-        }
-
-        return { ok: true, blocklist: state.blocklist };
+        return state.blocklist;
       });
+
+      // Outside the queue: maybeRedirect() enqueues its own write.
+      const tab = await getActiveTab();
+      if (tab?.id != null && hostMatches(hostnameOf(tab.url), host)) {
+        await maybeRedirect(tab.id, tab.url);
+      }
+
+      return { ok: true, blocklist };
     }
 
     case "UNBLOCK_HOST": {
       const host = normalizeHost(message.host);
-      const state = await getState();
-      const blocklist = state.blocklist.filter((entry) => normalizeHost(entry.host) !== host);
-      const open = state.blockAttempts.filter((attempt) =>
-        attempt.host === host && (!attempt.outcome || attempt.outcome === "unknown")
-      );
-      await enqueue(async () => {
-        await setState({ blocklist });
+      const { blocklist, open } = await enqueue(async () => {
+        const state = await getState();
+        const remaining = state.blocklist.filter((entry) => normalizeHost(entry.host) !== host);
+        await setState({
+          blocklist: remaining,
+          passes: state.passes.filter((pass) => normalizeHost(pass.host) !== host)
+        });
+        return {
+          blocklist: remaining,
+          open: state.blockAttempts.filter((attempt) =>
+            hostMatches(attempt.host, host) &&
+            !remaining.some((entry) => hostMatches(attempt.host, entry.host)) &&
+            (!attempt.outcome || attempt.outcome === "unknown")
+          )
+        };
       });
       for (const attempt of open) {
         await resolveAttempt(attempt.id, { outcome: "bypassed" });
@@ -1045,10 +1084,14 @@ async function handleMessage(message, sender) {
         data: {
           exportedAt: new Date().toISOString(),
           schemaVersion: SCHEMA_VERSION,
-          visits: state.visits,
-          blocklist: state.blocklist,
+          visits: state.visits.map((visit) => ({ ...visit, url: stripUrl(visit.url) })),
+          blocklist: state.blocklist.map((entry) => ({ ...entry, sampleUrl: stripUrl(entry.sampleUrl) })),
           settings: state.settings,
-          blockAttempts: state.blockAttempts,
+          blockAttempts: state.blockAttempts.map((attempt) => ({
+            ...attempt,
+            url: stripUrl(attempt.url),
+            prevUrl: stripUrl(attempt.prevUrl)
+          })),
           dailyStats: state.dailyStats,
           baseline: state.baseline,
           milestones: state.milestones,

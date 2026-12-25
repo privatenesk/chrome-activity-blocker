@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-0f6e62?style=flat-square">
-  <img alt="Version 1.2.0" src="https://img.shields.io/badge/Version-1.2.0-1c1915?style=flat-square">
+  <img alt="Version 1.2.1" src="https://img.shields.io/badge/Version-1.2.1-1c1915?style=flat-square">
   <img alt="Nur lokal" src="https://img.shields.io/badge/Daten-nur%20lokal-c4a574?style=flat-square">
 </p>
 
@@ -22,8 +22,8 @@ Ein ruhiger Begleiter für den Moment, in dem eine gesperrte Seite wieder auftau
 
 | Bereich | Was passiert |
 |---|---|
-| **Tracken** | URL, Start und Dauer jedes Besuchs bleiben in `chrome.storage.local`. |
-| **Blocken** | Ein großer Menüpunkt im Popup nimmt die aktuelle Seite in die Blockliste auf. |
+| **Tracken** | URL (ohne Query-Parameter), Start und Dauer jedes Besuchs bleiben in `chrome.storage.local`. |
+| **Blocken** | Ein großer Menüpunkt im Popup nimmt die aktuelle Seite samt Subdomains in die Blockliste auf. |
 | **Innehalten** | Die Hilfeseite startet mit einer kurzen Atempause und lässt sich überspringen. |
 | **Ausweg** | Zurück zur Aufgabe, 2-Minuten-Reset oder ein Timer-Pass mit sichtbarem Countdown. |
 | **Überblick** | Popup und Dashboard zeigen Umlenkungen, Konsistenz und Muster über die Zeit. |
@@ -75,6 +75,16 @@ Alles bleibt im Browserprofil. Es gibt keinen Server und keinen externen Chart-D
 | Blocken | `blocklist`, `blockAttempts`, `passes` |
 | Verlauf | `dailyStats`, `baseline`, `milestones`, `weeklyReflections` |
 | Einstellungen | Pause, Pass-Dauer, Wochenziel, optionale Redirect-URL |
+
+Neue Einträge in Besuchen und Versuchen sowie der Export enthalten URLs nur ohne Query-Parameter und Fragment. Ausnahme im lokalen Speicher: laufende Sitzungen und Pässe sowie die vorherige Seite eines Versuchs, damit der Rückweg funktioniert.
+
+## Tests
+
+Mit Node.js ab Version 20, ohne weitere Abhängigkeiten:
+
+```bash
+node --test
+```
 
 <p align="center">
   <sub>Nur lokal. Hilfe im Moment. Fortschritt ohne Scham.</sub>
