@@ -22,6 +22,13 @@ const els = {
   resetBox: document.getElementById("reset-box"),
   resetTimer: document.getElementById("reset-timer"),
   resetCopy: document.getElementById("reset-copy"),
+  otherIdea: document.getElementById("btn-other-idea"),
+  anchor: document.getElementById("anchor"),
+  anchorTask: document.getElementById("anchor-task"),
+  anchorStep: document.getElementById("anchor-step"),
+  parkForm: document.getElementById("park-form"),
+  parkInput: document.getElementById("park-input"),
+  parkStatus: document.getElementById("park-status"),
   dayLine: document.getElementById("day-line"),
   confirm: document.getElementById("confirm"),
   confirmCopy: document.getElementById("confirm-copy")
@@ -34,7 +41,8 @@ const state = {
   reason: "",
   pauseSeconds: 6,
   tabId: null,
-  resetUsed: false
+  resetUsed: false,
+  ideaIndex: 0
 };
 
 function send(message) {
@@ -73,6 +81,23 @@ function renderContext() {
   }
 }
 
+function renderAnchor(anchor) {
+  setHidden(els.anchor, !anchor);
+  if (!anchor) return;
+  els.anchorTask.textContent = anchor.task;
+  els.anchorStep.textContent = anchor.step ? `Nächster kleiner Schritt: ${anchor.step}` : "";
+}
+
+function resetIdeas() {
+  return state.settings.resetIdeas?.length ? state.settings.resetIdeas : ["Wasser holen"];
+}
+
+function renderIdea() {
+  const ideas = resetIdeas();
+  els.resetCopy.textContent = ideas[state.ideaIndex % ideas.length];
+  setHidden(els.otherIdea, ideas.length < 2);
+}
+
 function showMain() {
   setHidden(els.pause, true);
   setHidden(els.main, false);
@@ -85,12 +110,19 @@ function showMain() {
 
 function startPause() {
   const seconds = state.pauseSeconds || 6;
-  els.breath.style.animationDuration = `${seconds}s`;
+  const calm = Boolean(state.settings.calmMode);
   let left = seconds;
-  els.breathCopy.textContent = "Einatmen …";
+  if (calm) {
+    // No breathing prompts here: a fixed, announced wait is easier to predict.
+    els.breathCopy.textContent = `Du musst nichts tun. In ${seconds} Sekunden geht es weiter.`;
+  } else {
+    els.breath.style.animationDuration = `${seconds}s`;
+    els.breath.classList.add("running");
+    els.breathCopy.textContent = "Einatmen …";
+  }
   const tick = setInterval(() => {
     left -= 1;
-    els.breathCopy.textContent = left > seconds / 2 ? "Einatmen …" : "Ausatmen …";
+    if (!calm) els.breathCopy.textContent = left > seconds / 2 ? "Einatmen …" : "Ausatmen …";
     if (left <= 0) {
       clearInterval(tick);
       showMain();
@@ -137,6 +169,7 @@ async function loadContext() {
     },
     settings: { pauseSeconds: 6, passMinutes: 5 },
     pauseSeconds: 6,
+    anchor: { task: "Rechnung schreiben", step: "Vorlage öffnen" },
     summary: { todayParked: 3, weekDays: 5 }
   };
 
@@ -157,6 +190,9 @@ async function loadContext() {
     state.tabId = result.tabId;
   }
 
+  document.body.classList.toggle("calm", Boolean(state.settings.calmMode));
+  state.ideaIndex = state.summary.todayParked;
+  renderAnchor(result?.anchor);
   els.pass.textContent = `${state.settings.passMinutes || 5} Min bewusst ansehen`;
   renderSupport("");
   renderContext();
@@ -172,6 +208,7 @@ els.chips.addEventListener("click", async (event) => {
   state.reason = button.dataset.reason;
   [...els.chips.querySelectorAll(".chip")].forEach((chip) => {
     chip.classList.toggle("active", chip === button);
+    chip.setAttribute("aria-pressed", String(chip === button));
   });
   const help = window.AUDHD_REASON_HELP?.[state.reason] || "";
   els.reasonHelp.textContent = help.replace("[vorherige Seite]", state.attempt?.prevHost || "deine Aufgabe");
@@ -189,7 +226,7 @@ els.back.addEventListener("click", () => {
 els.reset.addEventListener("click", () => {
   state.resetUsed = true;
   els.reset.disabled = true;
-  els.resetCopy.textContent = "Wasser holen, Fenster öffnen oder einmal den Raum wechseln.";
+  renderIdea();
   setHidden(els.resetBox, false);
   const endsAt = Date.now() + 2 * 60 * 1000;
   const tick = () => {
@@ -200,11 +237,27 @@ els.reset.addEventListener("click", () => {
       els.resetCopy.textContent = "Zwei Minuten sind um. Wähl jetzt neu: zurück zur Aufgabe, noch ein Reset oder ein bewusster Pass.";
       els.reset.textContent = "Noch ein 2-Min-Reset";
       els.reset.disabled = false;
+      setHidden(els.otherIdea, true);
+      state.ideaIndex += 1;
       return;
     }
     setTimeout(tick, 250);
   };
   tick();
+});
+
+els.otherIdea.addEventListener("click", () => {
+  state.ideaIndex += 1;
+  renderIdea();
+});
+
+els.parkForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const result = await send({ type: "ADD_THOUGHT", text: els.parkInput.value });
+  if (result?.ok) els.parkInput.value = "";
+  els.parkStatus.textContent = result?.ok
+    ? "Geparkt. Du findest ihn später im Popup."
+    : result?.error || "Das Parken hat nicht geklappt.";
 });
 
 els.pass.addEventListener("click", async () => {

@@ -12,7 +12,7 @@
         <p class="eyebrow">Kurz innehalten</p>
         <h1>Ein Atemzug reicht</h1>
         <div class="breath" id="breath" aria-hidden="true"></div>
-        <p class="breath-copy" id="breath-copy">Einatmen …</p>
+        <p class="breath-copy" id="breath-copy">Gleich geht es weiter …</p>
         <button type="button" class="link-btn" id="btn-skip">Überspringen</button>
       </section>
 
@@ -21,9 +21,17 @@
         <h1 id="main-title">Was ist gerade los?</h1>
         <p class="lead" id="after-pass-copy" hidden>Weiter zurück oder nochmal kurz?</p>
 
+        <div class="anchor hidden" id="anchor">
+          <p class="eyebrow">Du warst gerade dran</p>
+          <p class="anchor-task" id="anchor-task"></p>
+          <p class="anchor-step" id="anchor-step"></p>
+        </div>
+
         <div class="chips" id="reason-chips">
           <button type="button" class="chip" data-reason="autopilot">Auto-Pilot</button>
           <button type="button" class="chip" data-reason="overwhelm">Überforderung</button>
+          <button type="button" class="chip" data-reason="sensory">Zu viele Reize</button>
+          <button type="button" class="chip" data-reason="transition">Übergang fällt schwer</button>
           <button type="button" class="chip" data-reason="boredom">Langeweile</button>
           <button type="button" class="chip" data-reason="break">Kurze Pause</button>
           <button type="button" class="chip" data-reason="intentional">Bewusst gewollt</button>
@@ -44,7 +52,17 @@
           <p class="eyebrow">2-Minuten-Reset</p>
           <p class="timer" id="reset-timer">2:00</p>
           <p class="method" id="reset-copy" aria-live="polite">Wasser holen, Fenster öffnen oder einmal den Raum wechseln.</p>
+          <button type="button" class="link-btn" id="btn-other-idea">Andere Idee</button>
         </div>
+
+        <form class="park" id="park-form">
+          <label for="park-input">Kopf voll? Park den Gedanken hier, dann geht er nicht verloren.</label>
+          <div class="park-row">
+            <input id="park-input" type="text" maxlength="280" autocomplete="off" placeholder="Zum Beispiel: Lena zurückschreiben" />
+            <button type="submit" class="btn btn-ghost">Parken</button>
+          </div>
+          <p class="park-status" id="park-status" role="status"></p>
+        </form>
 
         <p class="dayline" id="day-line">Heute schon 0× umgelenkt · Diese Woche 0 von 7 Tagen</p>
       </section>

@@ -19,6 +19,26 @@ const els = {
   passMinutes: document.getElementById("pass-minutes"),
   weeklyGoal: document.getElementById("weekly-goal"),
   btnSaveSettings: document.getElementById("btn-save-settings"),
+  focusSetup: document.getElementById("focus-setup"),
+  focusForm: document.getElementById("focus-form"),
+  focusTask: document.getElementById("focus-task"),
+  focusStep: document.getElementById("focus-step"),
+  focusMinutes: document.getElementById("focus-minutes"),
+  focusActive: document.getElementById("focus-active"),
+  focusLabel: document.getElementById("focus-label"),
+  focusActiveTask: document.getElementById("focus-active-task"),
+  focusActiveStep: document.getElementById("focus-active-step"),
+  focusProgress: document.getElementById("focus-progress"),
+  focusTime: document.getElementById("focus-time"),
+  btnFocusExtend: document.getElementById("btn-focus-extend"),
+  btnFocusEnd: document.getElementById("btn-focus-end"),
+  thoughtForm: document.getElementById("thought-form"),
+  thoughtInput: document.getElementById("thought-input"),
+  thoughts: document.getElementById("thoughts"),
+  thoughtCount: document.getElementById("thought-count"),
+  thoughtList: document.getElementById("thought-list"),
+  calmMode: document.getElementById("calm-mode"),
+  resetIdeas: document.getElementById("reset-ideas"),
   redirectUrl: document.getElementById("redirect-url"),
   btnSaveRedirect: document.getElementById("btn-save-redirect"),
   redirectHint: document.getElementById("redirect-hint"),
@@ -35,6 +55,7 @@ let promptDismissed = false;
 let redirectDirty = false;
 let settingsDirty = false;
 let pendingUnblockHost = "";
+let statusTimer = null;
 
 function send(message) {
   return chrome.runtime.sendMessage(message);
@@ -68,11 +89,60 @@ function showStatus(text, kind = "ok") {
   els.actionStatus.textContent = text;
   els.actionStatus.className = `status ${kind}`;
   setHidden(els.actionStatus, !text);
+  clearTimeout(statusTimer);
+  // Errors stay until the next action, confirmations make room again.
+  if (text && kind === "ok") statusTimer = setTimeout(() => setHidden(els.actionStatus, true), 5000);
 }
 
 function askUnblock(host) {
   pendingUnblockHost = host;
   setHidden(els.unblockConfirm, false);
+  els.unblockConfirm.scrollIntoView({ block: "center" });
+}
+
+function renderFocus(focus) {
+  setHidden(els.focusSetup, Boolean(focus));
+  setHidden(els.focusActive, !focus);
+  if (!focus) return;
+
+  els.focusActiveTask.textContent = focus.task;
+  els.focusActiveStep.textContent = focus.step ? `Nächster kleiner Schritt: ${focus.step}` : "";
+  const timed = Boolean(focus.endsAt);
+  const left = timed ? focus.endsAt - Date.now() : 0;
+  const ended = timed && left <= 0;
+  els.focusLabel.textContent = ended ? "Fokuszeit ist um" : "Gerade dran";
+  setHidden(els.focusProgress, !timed);
+  setHidden(els.focusTime, !timed);
+  setHidden(els.btnFocusExtend, !ended);
+  if (!timed) return;
+  els.focusProgress.value = Math.min(1, (Date.now() - focus.startedAt) / (focus.endsAt - focus.startedAt));
+  // Whole minutes only: ticking seconds pull attention away from the task.
+  els.focusTime.textContent = ended
+    ? "Kurz trinken, strecken, auf Toilette? Danach neu entscheiden."
+    : `Noch ${Math.ceil(left / 60000)} Min, bis ${new Date(focus.endsAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
+}
+
+function renderThoughts(thoughts) {
+  els.thoughtList.innerHTML = "";
+  setHidden(els.thoughts, !thoughts.length);
+  els.thoughtCount.textContent = thoughts.length === 1
+    ? "1 geparkter Gedanke"
+    : `${thoughts.length} geparkte Gedanken`;
+  for (const thought of thoughts) {
+    const item = document.createElement("li");
+    item.className = "row";
+    const text = document.createElement("div");
+    text.className = "row-main thought-text";
+    text.textContent = thought.text;
+    const done = document.createElement("button");
+    done.type = "button";
+    done.className = "btn btn-ghost";
+    done.textContent = "Erledigt";
+    done.setAttribute("aria-label", `Erledigt: ${thought.text}`);
+    done.addEventListener("click", () => run({ type: "REMOVE_THOUGHT", id: thought.id }, "Gedanke abgehakt."));
+    item.append(text, done);
+    els.thoughtList.append(item);
+  }
 }
 
 function renderSummary(summary) {
@@ -211,6 +281,8 @@ function renderSettings(settings, defaultBlockedUrl) {
     els.pauseSeconds.value = String(settings.pauseSeconds || 6);
     els.passMinutes.value = String(settings.passMinutes || 5);
     els.weeklyGoal.value = String(settings.weeklyGoalDays || 5);
+    els.calmMode.checked = settings.calmMode;
+    els.resetIdeas.value = settings.resetIdeas.join("\n");
   }
   els.redirectHint.textContent = settings.redirectUrl
     ? `Gespeichert: ${settings.redirectUrl}. Die Hilfe bleibt trotzdem auf ${defaultBlockedUrl}.`
@@ -219,7 +291,10 @@ function renderSettings(settings, defaultBlockedUrl) {
 
 function render(state) {
   popupState = state;
+  document.body.classList.toggle("calm", state.settings.calmMode);
   renderSummary(state.summary);
+  renderFocus(state.focus);
+  renderThoughts(state.thoughts);
   renderCurrentSite(state.tab);
   renderSettings(state.settings, state.defaultBlockedUrl);
   renderBlocklist(state.blocklist);
@@ -234,6 +309,36 @@ async function refresh() {
   }
   render(state);
 }
+
+async function run(message, successText) {
+  const result = await send(message);
+  showStatus(result?.ok ? successText : result?.error || "Das hat nicht geklappt.", result?.ok ? "ok" : "error");
+  await refresh();
+  return Boolean(result?.ok);
+}
+
+els.focusForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const started = await run({
+    type: "START_FOCUS",
+    task: els.focusTask.value,
+    step: els.focusStep.value,
+    minutes: Number(els.focusMinutes.value)
+  }, "Gemerkt. Du musst es nicht im Kopf behalten.");
+  if (!started) return;
+  els.focusForm.reset();
+  els.focusSetup.open = false;
+});
+
+els.btnFocusExtend.addEventListener("click", () => run({ type: "EXTEND_FOCUS", minutes: 10 }, "Noch 10 Minuten."));
+els.btnFocusEnd.addEventListener("click", () => run({ type: "END_FOCUS" }, "Fokus beendet."));
+
+els.thoughtForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (await run({ type: "ADD_THOUGHT", text: els.thoughtInput.value }, "Gedanke geparkt.")) {
+    els.thoughtInput.value = "";
+  }
+});
 
 els.btnDashboard.addEventListener("click", () => {
   chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
@@ -290,7 +395,9 @@ els.btnSaveSettings.addEventListener("click", async () => {
     settings: {
       pauseSeconds: Number(els.pauseSeconds.value),
       passMinutes: Number(els.passMinutes.value),
-      weeklyGoalDays: Number(els.weeklyGoal.value)
+      weeklyGoalDays: Number(els.weeklyGoal.value),
+      calmMode: els.calmMode.checked,
+      resetIdeas: els.resetIdeas.value.split("\n")
     }
   });
   if (!result?.ok) {
@@ -309,6 +416,12 @@ els.passMinutes.addEventListener("input", () => {
   settingsDirty = true;
 });
 els.weeklyGoal.addEventListener("input", () => {
+  settingsDirty = true;
+});
+els.calmMode.addEventListener("change", () => {
+  settingsDirty = true;
+});
+els.resetIdeas.addEventListener("input", () => {
   settingsDirty = true;
 });
 
@@ -345,5 +458,6 @@ refresh();
 setInterval(() => {
   if (popupState) {
     renderVisits(popupState);
+    renderFocus(popupState.focus);
   }
 }, 1000);

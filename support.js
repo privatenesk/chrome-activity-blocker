@@ -40,12 +40,29 @@ window.AUDHD_SUPPORT = [
     quote: "Aufmerksamkeit folgt dem, was leicht erreichbar ist. Mach den alten Weg kurz unbequem.",
     method: "Schließ den Tab nicht nur im Kopf. Lass diese Seite stehen. Leg die Hände in den Schoß und warte zehn Sekunden, ohne zu klicken. Danach eine andere, vorher festgelegte Seite öffnen oder den Rechner zuklappen.",
     reasons: ["autopilot", "boredom"]
+  },
+  {
+    quote: "Zu viel ist zu viel. Weniger Reiz ist jetzt eine echte Lösung.",
+    method: "Nimm einen Reiz weg: Bildschirm dunkler, Ton aus, Kopfhörer auf oder Licht dimmen. Nur einen. Danach musst du nichts sofort entscheiden.",
+    reasons: ["sensory"]
+  },
+  {
+    quote: "Bewegung, die dir guttut, darf sein. Wippen, drücken, summen.",
+    method: "Mach eine Minute lang das, was dich reguliert: wippen, etwas Festes drücken, eine Decke umlegen oder die Augen schließen.",
+    reasons: ["sensory", "overwhelm"]
+  },
+  {
+    quote: "Wechseln kostet Kraft. Du darfst dafür eine Brücke bauen.",
+    method: "Sag, was gerade endet, und sag, was als Nächstes kommt. Dann nur den ersten Handgriff: Datei öffnen, Stift nehmen, hinsetzen.",
+    reasons: ["transition"]
   }
 ];
 
 window.AUDHD_REASON_HELP = {
   autopilot: "Passiert. Kurz Füße spüren, dann zurück zur vorherigen Seite.",
   overwhelm: "Die Aufgabe fühlt sich gerade groß an. Nur der nächste kleine Schritt, 2 Minuten.",
+  sensory: "Gerade ist es zu laut, zu hell oder zu viel. Erst einen Reiz wegnehmen, dann weitersehen.",
+  transition: "Umschalten ist schwer. Nur der erste Handgriff zählt, der Rest kommt danach.",
   boredom: "Dein Kopf sucht Reiz. 2-Min-Reset mit Bewegung oder Musik?",
   break: "Pause ist okay. Timer-Pass mit klarem Ende?",
   intentional: "Alles klar, dann bewusst: Timer-Pass starten."
