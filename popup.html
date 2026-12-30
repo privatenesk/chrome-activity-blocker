@@ -15,6 +15,30 @@
       <span class="badge" id="visit-count">0 Besuche</span>
     </header>
 
+    <section class="menu-item" id="block-menu">
+      <p class="label">Menüpunkt</p>
+      <h2>Diese Seite blocken</h2>
+      <p class="menu-copy" id="block-menu-copy">Nimmt die aktuelle Webseite in die Blockliste auf.</p>
+      <button type="button" class="btn btn-danger btn-block-lg" id="btn-block">Blocken</button>
+      <button type="button" class="link-btn skip-btn" id="btn-skip">Nicht blocken</button>
+    </section>
+
+    <section class="menu-item hidden" id="blocked-menu">
+      <p class="label">Menüpunkt</p>
+      <h2>Seite ist geblockt</h2>
+      <p class="menu-copy">Diese Webseite steht bereits auf der Blockliste.</p>
+      <button type="button" class="btn btn-ghost btn-block-lg" id="btn-unblock-current">3 Min freischalten</button>
+    </section>
+
+    <section class="card hidden" id="unblock-confirm">
+      <p class="label">Kurz nachfragen</p>
+      <p class="menu-copy" id="unblock-confirm-copy">Zum Freischalten Spiele lösen. Danach 3 Minuten frei. Mit jedem Mal werden es mehr Spiele.</p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-primary" id="btn-keep-block">Blocker behalten</button>
+        <button type="button" class="btn btn-ghost" id="btn-confirm-unblock">Spiele starten</button>
+      </div>
+    </section>
+
     <section class="card summary-card">
       <p class="summary-line" id="summary-line">Heute: 0× umgelenkt · Woche: 0 von 7</p>
       <button type="button" class="btn btn-primary" id="btn-dashboard">Dashboard öffnen</button>
@@ -57,30 +81,6 @@
       <p class="site-title" id="current-title">Wird geladen …</p>
       <p class="site-url" id="current-url"></p>
       <p class="hint hidden" id="site-hint"></p>
-    </section>
-
-    <section class="menu-item" id="block-menu">
-      <p class="label">Menüpunkt</p>
-      <h2>Diese Seite blocken</h2>
-      <p class="menu-copy" id="block-menu-copy">Nimmt die aktuelle Webseite in die Blockliste auf.</p>
-      <button type="button" class="btn btn-danger btn-block-lg" id="btn-block">Blocken</button>
-      <button type="button" class="link-btn skip-btn" id="btn-skip">Nicht blocken</button>
-    </section>
-
-    <section class="menu-item hidden" id="blocked-menu">
-      <p class="label">Menüpunkt</p>
-      <h2>Seite ist geblockt</h2>
-      <p class="menu-copy">Diese Webseite steht bereits auf der Blockliste.</p>
-      <button type="button" class="btn btn-ghost btn-block-lg" id="btn-unblock-current">Blockierung aufheben</button>
-    </section>
-
-    <section class="card hidden" id="unblock-confirm">
-      <p class="label">Kurz nachfragen</p>
-      <p class="menu-copy">Gerade im Impuls? Lieber 5-Min-Pass statt Blocker aus.</p>
-      <div class="confirm-actions">
-        <button type="button" class="btn btn-primary" id="btn-keep-block">Blocker behalten</button>
-        <button type="button" class="btn btn-ghost" id="btn-confirm-unblock">Trotzdem aufheben</button>
-      </div>
     </section>
 
     <section class="card">

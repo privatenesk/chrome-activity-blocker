@@ -15,6 +15,7 @@ const els = {
   unblockConfirm: document.getElementById("unblock-confirm"),
   btnKeepBlock: document.getElementById("btn-keep-block"),
   btnConfirmUnblock: document.getElementById("btn-confirm-unblock"),
+  unblockConfirmCopy: document.getElementById("unblock-confirm-copy"),
   pauseSeconds: document.getElementById("pause-seconds"),
   passMinutes: document.getElementById("pass-minutes"),
   weeklyGoal: document.getElementById("weekly-goal"),
@@ -55,10 +56,50 @@ let promptDismissed = false;
 let redirectDirty = false;
 let settingsDirty = false;
 let pendingUnblockHost = "";
+let pendingUnblockMode = "pass";
 let statusTimer = null;
 
 function send(message) {
   return chrome.runtime.sendMessage(message);
+}
+
+function cleanThought(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, 280);
+}
+
+async function readThoughts(thoughts) {
+  if (Array.isArray(thoughts)) return thoughts;
+  const data = await chrome.storage.local.get("thoughts");
+  return Array.isArray(data.thoughts) ? data.thoughts : [];
+}
+
+async function addThought(text) {
+  const result = await send({ type: "ADD_THOUGHT", text });
+  if (result?.ok || result?.error !== "Unbekannte Nachricht.") return result;
+
+  const cleaned = cleanThought(text);
+  if (!cleaned) return { ok: false, error: "Der Gedanke ist noch leer." };
+
+  const thoughts = await readThoughts();
+  if (thoughts.length >= 100) {
+    return { ok: false, error: "Der Parkplatz ist voll (100). Hak erst ein paar Gedanken ab." };
+  }
+
+  const thought = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    text: cleaned,
+    at: Date.now()
+  };
+  await chrome.storage.local.set({ thoughts: [thought, ...thoughts] });
+  return { ok: true, thought };
+}
+
+async function removeThought(id) {
+  const result = await send({ type: "REMOVE_THOUGHT", id });
+  if (result?.ok || result?.error !== "Unbekannte Nachricht.") return result;
+  const thoughts = await readThoughts();
+  await chrome.storage.local.set({ thoughts: thoughts.filter((thought) => thought.id !== id) });
+  return { ok: true };
 }
 
 function formatDuration(ms) {
@@ -94,8 +135,13 @@ function showStatus(text, kind = "ok") {
   if (text && kind === "ok") statusTimer = setTimeout(() => setHidden(els.actionStatus, true), 5000);
 }
 
-function askUnblock(host) {
+function askUnblock(host, mode = "pass") {
   pendingUnblockHost = host;
+  pendingUnblockMode = mode;
+  els.unblockConfirmCopy.textContent = mode === "remove"
+    ? "Zum Entfernen dieselben Spiele lösen. Danach ist die Seite nicht mehr geblockt."
+    : "Zum Freischalten Spiele lösen. Danach 3 Minuten frei. Mit jedem Mal werden es mehr Spiele.";
+  els.btnConfirmUnblock.textContent = mode === "remove" ? "Spiele starten · danach entfernen" : "Spiele starten · 3 Min frei";
   setHidden(els.unblockConfirm, false);
   els.unblockConfirm.scrollIntoView({ block: "center" });
 }
@@ -123,12 +169,13 @@ function renderFocus(focus) {
 }
 
 function renderThoughts(thoughts) {
+  const items = Array.isArray(thoughts) ? thoughts : [];
   els.thoughtList.innerHTML = "";
-  setHidden(els.thoughts, !thoughts.length);
-  els.thoughtCount.textContent = thoughts.length === 1
+  setHidden(els.thoughts, !items.length);
+  els.thoughtCount.textContent = items.length === 1
     ? "1 geparkter Gedanke"
-    : `${thoughts.length} geparkte Gedanken`;
-  for (const thought of thoughts) {
+    : `${items.length} geparkte Gedanken`;
+  for (const thought of items) {
     const item = document.createElement("li");
     item.className = "row";
     const text = document.createElement("div");
@@ -139,7 +186,11 @@ function renderThoughts(thoughts) {
     done.className = "btn btn-ghost";
     done.textContent = "Erledigt";
     done.setAttribute("aria-label", `Erledigt: ${thought.text}`);
-    done.addEventListener("click", () => run({ type: "REMOVE_THOUGHT", id: thought.id }, "Gedanke abgehakt."));
+    done.addEventListener("click", async () => {
+      const result = await removeThought(thought.id);
+      showStatus(result?.ok ? "Gedanke abgehakt." : result?.error || "Das hat nicht geklappt.", result?.ok ? "ok" : "error");
+      await refresh();
+    });
     item.append(text, done);
     els.thoughtList.append(item);
   }
@@ -218,7 +269,7 @@ function renderBlocklist(blocklist) {
     remove.type = "button";
     remove.className = "btn btn-ghost";
     remove.textContent = "Entfernen";
-    remove.addEventListener("click", () => askUnblock(entry.host));
+    remove.addEventListener("click", () => askUnblock(entry.host, "remove"));
 
     main.append(title, meta);
     item.append(main, remove);
@@ -294,7 +345,7 @@ function render(state) {
   document.body.classList.toggle("calm", state.settings.calmMode);
   renderSummary(state.summary);
   renderFocus(state.focus);
-  renderThoughts(state.thoughts);
+  renderThoughts(state.thoughts || []);
   renderCurrentSite(state.tab);
   renderSettings(state.settings, state.defaultBlockedUrl);
   renderBlocklist(state.blocklist);
@@ -307,6 +358,7 @@ async function refresh() {
     showStatus(state?.error || "Popup konnte nicht geladen werden.", "error");
     return;
   }
+  state.thoughts = await readThoughts(state.thoughts);
   render(state);
 }
 
@@ -335,9 +387,10 @@ els.btnFocusEnd.addEventListener("click", () => run({ type: "END_FOCUS" }, "Foku
 
 els.thoughtForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (await run({ type: "ADD_THOUGHT", text: els.thoughtInput.value }, "Gedanke geparkt.")) {
-    els.thoughtInput.value = "";
-  }
+  const result = await addThought(els.thoughtInput.value);
+  showStatus(result?.ok ? "Gedanke geparkt." : result?.error || "Das hat nicht geklappt.", result?.ok ? "ok" : "error");
+  if (result?.ok) els.thoughtInput.value = "";
+  await refresh();
 });
 
 els.btnDashboard.addEventListener("click", () => {
@@ -373,20 +426,22 @@ els.btnUnblockCurrent.addEventListener("click", () => {
 
 els.btnKeepBlock.addEventListener("click", () => {
   pendingUnblockHost = "";
+  pendingUnblockMode = "pass";
   setHidden(els.unblockConfirm, true);
 });
 
 els.btnConfirmUnblock.addEventListener("click", async () => {
   if (!pendingUnblockHost) return;
-  const result = await send({ type: "UNBLOCK_HOST", host: pendingUnblockHost });
+  const host = pendingUnblockHost;
+  const mode = pendingUnblockMode;
   pendingUnblockHost = "";
+  pendingUnblockMode = "pass";
   setHidden(els.unblockConfirm, true);
-  if (!result?.ok) {
-    showStatus(result?.error || "Aufheben fehlgeschlagen.", "error");
-    return;
-  }
-  showStatus("Blockierung aufgehoben.");
-  await refresh();
+  const params = new URLSearchParams({ host, mode });
+  if (popupState?.tab?.url) params.set("from", popupState.tab.url);
+  await chrome.tabs.create({
+    url: chrome.runtime.getURL(`unblock.html?${params.toString()}`)
+  });
 });
 
 els.btnSaveSettings.addEventListener("click", async () => {

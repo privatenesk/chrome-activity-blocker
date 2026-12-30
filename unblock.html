@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aufgabe zum Aufheben</title>
+    <link rel="stylesheet" href="unblock.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel" id="play">
+        <p class="state" id="page-state">Schritt 1 von 2 · Aufgabe</p>
+        <h1 id="game-title">Aufgabe laden</h1>
+        <p class="next" id="next-line">Nächster Schritt: Aufgabe lösen. Danach 3 Minuten frei.</p>
+        <p class="host" id="host-line"></p>
+        <p class="stats" id="unlock-stats"></p>
+        <p class="instruction" id="instruction"></p>
+        <p class="progress" id="progress"></p>
+        <div class="stage" id="stage"></div>
+        <p class="status" id="status" role="status"></p>
+        <button type="button" class="btn btn-ghost" id="btn-keep">Blocker behalten</button>
+      </section>
+
+      <section class="panel hidden" id="done">
+        <p class="state">Schritt 2 von 2 · Geschafft</p>
+        <h1 id="done-title">3 Minuten frei</h1>
+        <p class="next" id="done-copy">Nächster Schritt: Seite öffnet sich.</p>
+        <button type="button" class="btn btn-primary" id="btn-close">Weiter</button>
+      </section>
+    </main>
+    <script src="unblock.js"></script>
+  </body>
+</html>

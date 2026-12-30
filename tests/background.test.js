@@ -105,7 +105,23 @@ test("Subdomains sind geblockt, ähnliche Hosts nicht", async () => {
   }
 });
 
-test("Subdomain: Popup nennt den geblockten Host, Pass gilt für die ganze Domain, Aufheben löscht ihn", async () => {
+async function solveChallenge(worker, sender = { tab: { id: 1 } }) {
+  let guard = 0;
+  while (worker.storage.unblockChallenge && guard < 8) {
+    const challenge = worker.storage.unblockChallenge;
+    const game = challenge.queue[challenge.index];
+    const result = await worker.send({
+      type: "FINISH_UNBLOCK_CHALLENGE",
+      challengeId: challenge.id,
+      answers: game.secret.answers
+    }, sender);
+    guard += 1;
+    if (result.ok || !result.nextGame) return result;
+  }
+  throw new Error("challenge did not finish");
+}
+
+test("Subdomain: Popup nennt den geblockten Host, Pass gilt für die ganze Domain, Spiele schalten 3 Minuten frei", async () => {
   const worker = await loadWorker({
     tabs: [{ id: 1, active: true, url: "https://m.bad.test/" }],
     local: { blocklist: blocked("bad.test") }
@@ -114,9 +130,78 @@ test("Subdomain: Popup nennt den geblockten Host, Pass gilt für die ganze Domai
   assert.equal(popup.tab.blockedHost, "bad.test");
   await worker.send({ type: "START_PASS", url: "https://m.bad.test/" }, { tab: { id: 1 } });
   assert.ok(worker.context.activePass(worker.storage.passes, 1, "bad.test"));
-  await worker.send({ type: "UNBLOCK_HOST", host: popup.tab.blockedHost });
-  assert.equal(worker.storage.blocklist.length, 0);
-  assert.equal(worker.storage.passes.length, 0);
+  const blockedUnblock = await worker.send({ type: "UNBLOCK_HOST", host: popup.tab.blockedHost });
+  assert.equal(blockedUnblock.ok, false);
+  assert.equal(worker.storage.blocklist.length, 1);
+  const challenge = await worker.send({
+    type: "START_UNBLOCK_CHALLENGE",
+    host: popup.tab.blockedHost,
+    from: "https://m.bad.test/",
+    mode: "pass"
+  }, { tab: { id: 1 } });
+  assert.equal(challenge.ok, true);
+  assert.equal(challenge.gameCount, 1);
+  const failed = await worker.send({
+    type: "FINISH_UNBLOCK_CHALLENGE",
+    challengeId: challenge.challengeId,
+    answers: []
+  }, { tab: { id: 1 } });
+  assert.equal(failed.ok, false);
+  assert.equal(worker.storage.blocklist.length, 1);
+  const solved = await solveChallenge(worker);
+  assert.equal(solved.ok, true);
+  assert.equal(worker.storage.blocklist.length, 1);
+  assert.equal(worker.storage.passes.length, 1);
+  assert.ok(worker.storage.passes[0].expiresAt - worker.storage.passes[0].startedAt <= 3 * 60 * 1000 + 50);
+  assert.equal(worker.storage.unlockPenalty.streak, 1);
+  assert.equal(worker.storage.unlockPenalty.todayUnlocks, 1);
+});
+
+test("Jedes Freischalten erhöht die Spielzahl, nach 30 Minuten sinkt sie wieder", async () => {
+  const worker = await loadWorker({
+    tabs: [{ id: 1, active: true, url: "https://bad.test/" }],
+    local: { blocklist: blocked("bad.test") }
+  });
+  const first = await worker.send({
+    type: "START_UNBLOCK_CHALLENGE",
+    host: "m.bad.test",
+    from: "https://bad.test/",
+    mode: "pass"
+  }, { tab: { id: 1 } });
+  assert.equal(first.ok, true);
+  assert.equal(first.host, "bad.test");
+  assert.equal(first.gameCount, 1);
+  assert.equal(first.secret, undefined);
+  const wrong = await worker.send({
+    type: "FINISH_UNBLOCK_CHALLENGE",
+    challengeId: first.challengeId,
+    answers: ["falsch"]
+  }, { tab: { id: 1 } });
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.retry, true);
+  assert.equal(wrong.challengeId, first.challengeId);
+  const done = await solveChallenge(worker);
+  assert.equal(done.ok, true);
+  assert.equal(worker.storage.blocklist.length, 1);
+
+  const second = await worker.send({
+    type: "START_UNBLOCK_CHALLENGE",
+    host: "bad.test",
+    from: "https://bad.test/",
+    mode: "pass"
+  }, { tab: { id: 1 } });
+  assert.equal(second.gameCount, 2);
+  assert.equal(worker.storage.unblockChallenge.queue.length, 2);
+
+  worker.storage.unlockPenalty = {
+    ...worker.storage.unlockPenalty,
+    streak: 2,
+    lastUnlockAt: Date.now() - 31 * 60 * 1000,
+    lastDecayAt: Date.now() - 31 * 60 * 1000
+  };
+  const context = await worker.send({ type: "GET_BLOCK_CONTEXT", from: "https://bad.test/" }, { tab: { id: 1 } });
+  assert.equal(context.unlock.gameCount, 2);
+  assert.equal(context.unlock.streak, 1);
 });
 
 test("gleichzeitige Runtime-Updates gehen nicht verloren", async () => {

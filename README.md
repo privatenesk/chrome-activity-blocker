@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-0f6e62?style=flat-square">
-  <img alt="Version 1.3.0" src="https://img.shields.io/badge/Version-1.3.0-1c1915?style=flat-square">
+  <img alt="Version 1.4.0" src="https://img.shields.io/badge/Version-1.4.0-1c1915?style=flat-square">
   <img alt="Nur lokal" src="https://img.shields.io/badge/Daten-nur%20lokal-c4a574?style=flat-square">
 </p>
 
@@ -30,20 +30,19 @@ Ein ruhiger Begleiter für den Moment, in dem eine gesperrte Seite wieder auftau
 | **Gedanken parken** | Einfälle im Popup oder auf der Hilfeseite ablegen und später abhaken. |
 | **Reizarm** | Auf Wunsch keine Bewegung, ruhige Farben und weniger Text. |
 | **Überblick** | Popup und Dashboard zeigen Umlenkungen, Konsistenz und Muster über die Zeit. |
+| **Freischalten** | Auf dem Sperrbildschirm Spiele lösen. Danach 3 Minuten frei. Mit jedem Mal mehr Spiele, nach 30 Minuten sinkt die Strafe. |
 
 ## Im Moment des Impulses
 
-Wenn eine geblockte Seite aufgerufen wird, landet der Tab auf der lokalen Hilfeseite:
+Wenn eine geblockte Seite aufgerufen wird, landet der Tab auf der lokalen Hilfeseite. Die nächste Handlung steht oben:
 
-1. **Pause** mit Atemkreis, Standard 6 Sekunden
-2. **Optionaler Check:** Auto-Pilot, Überforderung, zu viele Reize, schwerer Übergang, Langeweile, kurze Pause oder bewusst gewollt
-3. **Kontext:** wo du gerade herkommst, plus ein kleiner nächster Schritt
-4. **Wahl:** zurück zur Aufgabe, 2-Minuten-Reset oder Timer-Pass
-5. **Kurze Bestätigung:** „Impuls geparkt +1“
+1. **Pause:** 6 Sekunden warten oder überspringen
+2. **Wählen:** zuerst **Zurück zur Aufgabe**, darunter 2-Min-Reset, Timer-Pass und **3 Min freischalten**
+3. **Optional:** ein Grund aus höchstens fünf sichtbaren Chips
 
-Unten steht eine positive Tageszeile, zum Beispiel `Heute schon 3× umgelenkt · Diese Woche 5 von 7 Tagen`.
+**3 Min freischalten** öffnet große Minispiele. Nach dem Lösen ist die Seite 3 Minuten frei, die Blockierung bleibt. Jedes Freischalten erhöht die nächste Spielzahl, höchstens 5. Alle 30 Minuten ohne neues Freischalten sinkt die Strafe um 1. Der Sperrbildschirm zeigt die Statistik, zum Beispiel `Freischalten: heute 2× · nächste Runde 3 Spiele · Strafe sinkt in 18 Min`.
 
-Nach Ablauf eines Passes fragt die Seite: weiter zurück oder nochmal kurz?
+Der Stand bleibt sichtbar, zum Beispiel `Stand: heute 3× umgelenkt · Woche 5 von 7`. Nach einem Pass entfällt die Pause. Der nächste Schritt heißt wieder: zurück zur Aufgabe.
 
 In der letzten Minute kündigt der Countdown das Ende mit „Gleich Schluss“ an.
 
@@ -64,7 +63,7 @@ Der Hinweis am Ende der Fokuszeit erscheint auf normalen Webseiten. Auf internen
 
 ## Popup und Dashboard
 
-Das Toolbar-Popup zeigt den Tagesstand, den Fokus-Anker, geparkte Gedanken, die aktuelle Seite und den großen Blocken-Button. Einstellungen, Blockliste und Aktivität sind eingeklappt. Eine Blockierung lässt sich erst nach kurzer Rückfrage aufheben.
+Das Toolbar-Popup zeigt den Tagesstand, den Fokus-Anker, geparkte Gedanken, die aktuelle Seite und den großen Blocken-Button. Einstellungen, Blockliste und Aktivität sind eingeklappt. **3 Min freischalten** startet dieselben Spiele wie der Sperrbildschirm. **Entfernen** in der Blockliste löscht die Sperre erst nach denselben Spielen.
 
 **Dashboard öffnen** führt zu Verlauf, Umlenk-Quote, geschätzter Fokus-Zeit, Wochenziel, Heatmap, Absprüngen und einem Wochen-Spiegel. Statistiken lassen sich exportieren oder löschen. Blockliste, Einstellungen, Fokus und geparkte Gedanken bleiben dabei erhalten.
 

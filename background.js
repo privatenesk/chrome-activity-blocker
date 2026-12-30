@@ -71,6 +71,266 @@ function hostMatches(host, blockedHost) {
   return Boolean(host && base) && (host === base || host.endsWith(`.${base}`));
 }
 
+const UNBLOCK_CHALLENGE_MS = 10 * 60 * 1000;
+const UNLOCK_PASS_MINUTES = 3;
+const UNLOCK_DECAY_MS = 30 * 60 * 1000;
+const UNLOCK_MAX_GAMES = 5;
+const ARROW_DIRS = ["up", "right", "down", "left"];
+const ARROW_OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };
+const ODD_SYMBOLS = ["●", "■", "▲", "◆", "★"];
+
+function randomInt(max) {
+  return Math.floor(Math.random() * max);
+}
+
+function shuffle(list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function blockedEntryFor(host, blocklist) {
+  const needle = normalizeHost(host);
+  if (!needle) return null;
+  return blocklist.find((entry) => hostMatches(needle, entry.host)) || null;
+}
+
+function createGame() {
+  const game = ["arrows", "numbers", "odd"][randomInt(3)];
+  const estimate = "ca. 1 Min";
+
+  if (game === "arrows") {
+    const rounds = Array.from({ length: 8 }, () => ({
+      dir: ARROW_DIRS[randomInt(4)],
+      invert: Math.random() < 0.4
+    }));
+    return {
+      game,
+      title: "Pfeilrichtung",
+      instruction: "Weißer Pfeil: gleiche Richtung. Farbiger Pfeil: Gegenteil.",
+      estimate,
+      payload: { rounds },
+      secret: {
+        answers: rounds.map((round) => (round.invert ? ARROW_OPPOSITE[round.dir] : round.dir))
+      }
+    };
+  }
+
+  if (game === "numbers") {
+    return {
+      game,
+      title: "Zahlen tippen",
+      instruction: "Tippe 1 bis 9 der Reihe nach.",
+      estimate,
+      payload: { grid: shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]) },
+      secret: { answers: [1, 2, 3, 4, 5, 6, 7, 8, 9] }
+    };
+  }
+
+  const rounds = Array.from({ length: 5 }, () => {
+    const [common, odd] = shuffle(ODD_SYMBOLS);
+    const oddIndex = randomInt(9);
+    return {
+      cells: Array.from({ length: 9 }, (_, index) => (index === oddIndex ? odd : common)),
+      oddIndex
+    };
+  });
+  return {
+    game: "odd",
+    title: "Einzelstück",
+    instruction: "Finde das Zeichen, das nur einmal vorkommt.",
+    estimate,
+    payload: { rounds: rounds.map((round) => ({ cells: round.cells })) },
+    secret: { answers: rounds.map((round) => round.oddIndex) }
+  };
+}
+
+function emptyUnlockPenalty() {
+  return {
+    streak: 0,
+    lastUnlockAt: 0,
+    lastDecayAt: 0,
+    todayKey: "",
+    todayUnlocks: 0,
+    totalUnlocks: 0
+  };
+}
+
+function normalizeUnlockPenalty(raw) {
+  const base = emptyUnlockPenalty();
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    streak: Math.max(0, Math.round(Number(raw.streak) || 0)),
+    lastUnlockAt: Number(raw.lastUnlockAt) || 0,
+    lastDecayAt: Number(raw.lastDecayAt) || 0,
+    todayKey: String(raw.todayKey || ""),
+    todayUnlocks: Math.max(0, Math.round(Number(raw.todayUnlocks) || 0)),
+    totalUnlocks: Math.max(0, Math.round(Number(raw.totalUnlocks) || 0))
+  };
+}
+
+function decayUnlockPenalty(raw, at = now()) {
+  const penalty = normalizeUnlockPenalty(raw);
+  const today = BlockerStats.dayKey(at);
+  if (penalty.todayKey !== today) {
+    penalty.todayKey = today;
+    penalty.todayUnlocks = 0;
+  }
+  const anchor = Math.max(penalty.lastUnlockAt, penalty.lastDecayAt);
+  if (penalty.streak > 0 && anchor > 0) {
+    const steps = Math.floor((at - anchor) / UNLOCK_DECAY_MS);
+    if (steps > 0) {
+      penalty.streak = Math.max(0, penalty.streak - steps);
+      penalty.lastDecayAt = anchor + steps * UNLOCK_DECAY_MS;
+    }
+  }
+  return penalty;
+}
+
+function unlockGameCount(penalty) {
+  return Math.min(UNLOCK_MAX_GAMES, 1 + (penalty.streak || 0));
+}
+
+function unlockSummary(penalty, at = now()) {
+  const decayed = decayUnlockPenalty(penalty, at);
+  const anchor = Math.max(decayed.lastUnlockAt, decayed.lastDecayAt);
+  const decayInMs = decayed.streak > 0 && anchor > 0
+    ? Math.max(0, UNLOCK_DECAY_MS - (at - anchor))
+    : 0;
+  return {
+    gameCount: unlockGameCount(decayed),
+    streak: decayed.streak,
+    todayUnlocks: decayed.todayUnlocks,
+    totalUnlocks: decayed.totalUnlocks,
+    decayInMs,
+    penalty: decayed
+  };
+}
+
+function createUnblockChallenge(host, options = {}) {
+  const gameCount = Math.max(1, Number(options.gameCount) || 1);
+  return {
+    id: `${now()}-${Math.random().toString(36).slice(2, 8)}`,
+    host,
+    mode: options.mode === "remove" ? "remove" : "pass",
+    fromUrl: options.fromUrl || "",
+    attemptId: options.attemptId || "",
+    tabId: options.tabId ?? null,
+    createdAt: now(),
+    expiresAt: now() + UNBLOCK_CHALLENGE_MS,
+    index: 0,
+    queue: Array.from({ length: gameCount }, () => createGame())
+  };
+}
+
+function currentGame(challenge) {
+  return challenge?.queue?.[challenge.index] || null;
+}
+
+function publicChallenge(challenge, calmMode, unlock) {
+  const game = currentGame(challenge);
+  const gameCount = challenge.queue.length;
+  return {
+    ok: true,
+    challengeId: challenge.id,
+    host: challenge.host,
+    mode: challenge.mode,
+    game: game.game,
+    title: game.title,
+    instruction: game.instruction,
+    estimate: game.estimate,
+    payload: game.payload,
+    gameIndex: challenge.index + 1,
+    gameCount,
+    unlockMinutes: UNLOCK_PASS_MINUTES,
+    unlock: unlock || null,
+    calmMode: Boolean(calmMode)
+  };
+}
+
+function answersMatch(expected, given) {
+  if (!Array.isArray(expected) || !Array.isArray(given) || given.length !== expected.length) return false;
+  return expected.every((value, index) => String(given[index]) === String(value));
+}
+
+async function readUnblockChallenge() {
+  const data = await chrome.storage.local.get("unblockChallenge");
+  return data.unblockChallenge && typeof data.unblockChallenge === "object" ? data.unblockChallenge : null;
+}
+
+async function readUnlockPenalty() {
+  const data = await chrome.storage.local.get("unlockPenalty");
+  return decayUnlockPenalty(data.unlockPenalty);
+}
+
+async function grantUnlockPass(challenge, sender) {
+  const tabId = sender.tab?.id ?? challenge.tabId;
+  const url = challenge.fromUrl || `https://${challenge.host}/`;
+  if (tabId == null || !isHttpUrl(url)) {
+    return { ok: false, error: "Freigabe konnte nicht starten." };
+  }
+  const pass = {
+    host: challenge.host,
+    tabId,
+    url,
+    attemptId: challenge.attemptId || "",
+    startedAt: now(),
+    expiresAt: now() + UNLOCK_PASS_MINUTES * 60 * 1000
+  };
+  if (challenge.attemptId) {
+    await resolveAttempt(challenge.attemptId, {
+      outcome: "passed",
+      passMinutes: UNLOCK_PASS_MINUTES
+    });
+  }
+  const penalty = await readUnlockPenalty();
+  const today = BlockerStats.dayKey();
+  const nextPenalty = {
+    ...penalty,
+    streak: penalty.streak + 1,
+    lastUnlockAt: now(),
+    lastDecayAt: now(),
+    todayKey: today,
+    todayUnlocks: (penalty.todayKey === today ? penalty.todayUnlocks : 0) + 1,
+    totalUnlocks: penalty.totalUnlocks + 1
+  };
+  await enqueue(async () => {
+    const latest = await getState();
+    const passes = [pass, ...latest.passes.filter((entry) => !(entry.tabId === tabId && entry.host === challenge.host))];
+    await setState({ passes, unlockPenalty: nextPenalty, unblockChallenge: null });
+  });
+  await schedulePassAlarm(pass);
+  await chrome.tabs.update(tabId, { url });
+  return { ok: true, pass, unlock: unlockSummary(nextPenalty) };
+}
+
+async function unblockHost(host) {
+  const { blocklist, open } = await enqueue(async () => {
+    const state = await getState();
+    const remaining = state.blocklist.filter((entry) => normalizeHost(entry.host) !== host);
+    await setState({
+      blocklist: remaining,
+      passes: state.passes.filter((pass) => normalizeHost(pass.host) !== host),
+      unblockChallenge: null
+    });
+    return {
+      blocklist: remaining,
+      open: state.blockAttempts.filter((attempt) =>
+        hostMatches(attempt.host, host) &&
+        !remaining.some((entry) => hostMatches(attempt.host, entry.host)) &&
+        (!attempt.outcome || attempt.outcome === "unknown")
+      )
+    };
+  });
+  for (const attempt of open) {
+    await resolveAttempt(attempt.id, { outcome: "bypassed" });
+  }
+  return { ok: true, blocklist };
+}
+
 // Query and fragment can carry tokens or search terms, so they are not kept in the history.
 function stripUrl(url) {
   if (!isHttpUrl(url)) return "";
@@ -228,6 +488,7 @@ async function getState() {
     "weeklyReflections",
     "focus",
     "thoughts",
+    "unlockPenalty",
     "schemaVersion"
   ]);
 
@@ -250,6 +511,7 @@ async function getState() {
     weeklyReflections: Array.isArray(data.weeklyReflections) ? data.weeklyReflections : [],
     focus: data.focus && typeof data.focus === "object" ? data.focus : null,
     thoughts: Array.isArray(data.thoughts) ? data.thoughts : [],
+    unlockPenalty: decayUnlockPenalty(data.unlockPenalty),
     schemaVersion: Number(data.schemaVersion) || 1
   };
 }
@@ -982,7 +1244,8 @@ async function handleMessage(message, sender) {
         summary: {
           todayParked: parkedCount(today),
           weekDays: BlockerStats.consistencyDays(state.dailyStats, weekDays)
-        }
+        },
+        unlock: unlockSummary(state.unlockPenalty)
       };
     }
 
@@ -1171,27 +1434,85 @@ async function handleMessage(message, sender) {
     }
 
     case "UNBLOCK_HOST": {
-      const host = normalizeHost(message.host);
-      const { blocklist, open } = await enqueue(async () => {
-        const state = await getState();
-        const remaining = state.blocklist.filter((entry) => normalizeHost(entry.host) !== host);
-        await setState({
-          blocklist: remaining,
-          passes: state.passes.filter((pass) => normalizeHost(pass.host) !== host)
-        });
-        return {
-          blocklist: remaining,
-          open: state.blockAttempts.filter((attempt) =>
-            hostMatches(attempt.host, host) &&
-            !remaining.some((entry) => hostMatches(attempt.host, entry.host)) &&
-            (!attempt.outcome || attempt.outcome === "unknown")
-          )
-        };
+      return { ok: false, error: "Erst die Aufgabe lösen." };
+    }
+
+    case "START_UNBLOCK_CHALLENGE": {
+      const state = await getState();
+      const entry = blockedEntryFor(message.host, state.blocklist);
+      if (!entry) return { ok: false, error: "Diese Seite ist nicht geblockt." };
+      const unlock = unlockSummary(state.unlockPenalty);
+      await chrome.storage.local.set({ unlockPenalty: unlock.penalty });
+      const challenge = createUnblockChallenge(normalizeHost(entry.host), {
+        mode: message.mode,
+        fromUrl: message.from || entry.sampleUrl || `https://${normalizeHost(entry.host)}/`,
+        attemptId: message.attemptId || "",
+        tabId: sender.tab?.id ?? message.tabId ?? null,
+        gameCount: unlock.gameCount
       });
-      for (const attempt of open) {
-        await resolveAttempt(attempt.id, { outcome: "bypassed" });
+      await chrome.storage.local.set({ unblockChallenge: challenge });
+      return publicChallenge(challenge, state.settings.calmMode, unlock);
+    }
+
+    case "GET_UNBLOCK_CHALLENGE": {
+      const state = await getState();
+      const challenge = await readUnblockChallenge();
+      if (!challenge || challenge.id !== message.challengeId) {
+        return { ok: false, error: "Keine offene Aufgabe. Neu starten." };
       }
-      return { ok: true, blocklist };
+      if (challenge.expiresAt <= now()) {
+        await chrome.storage.local.set({ unblockChallenge: null });
+        return { ok: false, error: "Aufgabe abgelaufen. Neu starten." };
+      }
+      return publicChallenge(challenge, state.settings.calmMode, unlockSummary(state.unlockPenalty));
+    }
+
+    case "FINISH_UNBLOCK_CHALLENGE": {
+      const state = await getState();
+      const challenge = await readUnblockChallenge();
+      if (!challenge || challenge.id !== message.challengeId) {
+        return { ok: false, error: "Keine offene Aufgabe. Neu starten." };
+      }
+      if (challenge.expiresAt <= now()) {
+        await chrome.storage.local.set({ unblockChallenge: null });
+        return { ok: false, error: "Aufgabe abgelaufen. Neu starten." };
+      }
+      const game = currentGame(challenge);
+      if (!game || !answersMatch(game.secret?.answers, message.answers)) {
+        challenge.queue[challenge.index] = createGame();
+        await chrome.storage.local.set({ unblockChallenge: challenge });
+        return {
+          ...publicChallenge(challenge, state.settings.calmMode, unlockSummary(state.unlockPenalty)),
+          ok: false,
+          retry: true,
+          error: "Noch nicht. Dieses Spiel noch einmal."
+        };
+      }
+      if (challenge.index < challenge.queue.length - 1) {
+        challenge.index += 1;
+        await chrome.storage.local.set({ unblockChallenge: challenge });
+        return {
+          ...publicChallenge(challenge, state.settings.calmMode, unlockSummary(state.unlockPenalty)),
+          nextGame: true
+        };
+      }
+      if (challenge.mode === "remove") {
+        const penalty = await readUnlockPenalty();
+        const today = BlockerStats.dayKey();
+        await chrome.storage.local.set({
+          unlockPenalty: {
+            ...penalty,
+            streak: penalty.streak + 1,
+            lastUnlockAt: now(),
+            lastDecayAt: now(),
+            todayKey: today,
+            todayUnlocks: (penalty.todayKey === today ? penalty.todayUnlocks : 0) + 1,
+            totalUnlocks: penalty.totalUnlocks + 1
+          }
+        });
+        return unblockHost(challenge.host);
+      }
+      return grantUnlockPass(challenge, sender);
     }
 
     case "SET_REDIRECT_URL": {
